@@ -6,8 +6,7 @@
 
 Chat supports one-click normal/wide sidebar layouts, compact manual Markdown exports, and automatic history retention. Manual notes use `YYYYMMDD-HHmmss_Chat title.md`; the default history limit is 100 and `0` is unlimited.
 
-> **As AI gets smarter, the value of your data keeps growing.**<br> **GemiHub
-> Desktop is the IDE for ideas—an open workspace that gathers thoughts, notes,
+> **As AI gets smarter, the value of your data keeps growing.**<br> **kiokuflow-desktop is the IDE for ideas—an open workspace that gathers thoughts, notes,
 > reference materials, activity records, and even secret tokens on your own
 > computer, then turns them into context for AI.**
 
@@ -16,16 +15,16 @@ Chat supports one-click normal/wide sidebar layouts, compact manual Markdown exp
 [Get it from the Microsoft Store](https://apps.microsoft.com/detail/9PH8RH26NTD5) ·
 [Privacy Policy](https://takeshy.github.io/kiokuflow-desktop/privacy.html)
 
-![GemiHub workspace comparing a PDF with an HTML research note](docs/images/col.png)
+![kiokuflow-desktop workspace comparing a PDF with an HTML research note](docs/images/col.png)
 
 ## Start with the work, not the prompt
 
-**Most AI tools start with a chat box. GemiHub starts with what you're
+**Most AI tools start with a chat box. kiokuflow-desktop starts with what you're
 reading.** Open a document, select the passage that matters, and turn the
 surrounding work into grounded context for Chat, memos, or a Workflow. You do
 not have to leave the source and reconstruct its meaning in a prompt.
 
-**The best interface to an AI isn't syntax. It's intent.** GemiHub treats
+**The best interface to an AI isn't syntax. It's intent.** kiokuflow-desktop treats
 actions such as “ask about this selection,” “memo this,” “organize these
 notes,” and “run this Workflow” as the interface. Files, selections, and the
 current Workspace carry the context; the user supplies the intent.
@@ -37,7 +36,7 @@ kiokuflow-desktop brings together three ideas developed in earlier projects:
 - the fast document viewing, editing, and source-linked memo experience of
   **[mdwys](https://github.com/takeshy/mdwys)**;
 - the RAG, OKF, AI Chat, Dashboard, and Workflow features of
-  **[GemiHub](https://github.com/takeshy/gemihub)**;
+  **[kiokuflow](https://github.com/takeshy/kiokuflow)**;
 - the LLM CLI and local-model integrations explored in
   **[obsidian-llm-hub](https://github.com/takeshy/obsidian-llm-hub)**.
 
@@ -57,12 +56,12 @@ locally—it reads the same Workspace and reaches the same tools. A configured C
 can power Chat, draft and revise Workflows, and run the LLM steps inside a
 Workflow, so changing providers is a settings change rather than a migration.
 
-GemiHub provides a complete environment for using AI together with MCP servers,
+kiokuflow-desktop provides a complete environment for using AI together with MCP servers,
 Agent Skills, OKF bundles, and Plugins.
 
 ## What you can do
 
-- **Use it as your default Markdown app.** Associate `.md` files with GemiHub,
+- **Use it as your default Markdown app.** Associate `.md` files with kiokuflow-desktop,
   open them quickly from Explorer or Finder, and switch between Preview,
   WYSIWYG, and Raw editing.
 - **Find notes by meaning.** Build a local RAG index over Markdown, text, PDF,
@@ -96,12 +95,12 @@ plugins from **Settings → Plugins** to add complete, task-focused applications
 to the same local Workspace:
 
 For desktop-specific release patches, use `kiokuflow-desktop` in `hostPatches`.
-Releases with the earlier `gemihub-desktop` entry can still be installed.
+Plugin releases that use the previous desktop identifier can still be installed.
 
 The same screen also supports portable [Agent Plugins v1.0.0](https://agent-plugins.org/).
 Preview and install a public GitHub package to add its Agent Skills and stdio or
 Streamable HTTP MCP servers. Packages are pinned to a commit and can be disabled,
-updated, or removed independently from GemiHub UI plugins. Updates are previewed
+updated, or removed independently from kiokuflow-desktop UI plugins. Updates are previewed
 before installation, and an MCP server must be tested before it can be enabled;
 approval is cleared automatically if an update changes its connection details.
 
@@ -114,12 +113,12 @@ approval is cleared automatically if an update changes its connection details.
 - **[Ronginus](https://github.com/takeshy/hub-ronginus)** runs structured,
   role-based debates between multiple configured AI or local models, then
   collects conclusions and votes.
-- **[Google Drive Sync](https://github.com/takeshy/gemihub-gdrive)** connects an
-  entire Desktop Workspace to a GemiHub Google Drive root with previewable
+- **[Google Drive Sync](https://github.com/takeshy/kiokuflow-gdrive)** connects an
+  entire Desktop Workspace to a kiokuflow Google Drive root with previewable
   pull/push operations and per-file conflict resolution.
 
 AI is optional. Without an API key, cloud account, or network connection,
-GemiHub remains a local document and knowledge workspace.
+kiokuflow-desktop remains a local document and knowledge workspace.
 
 ## Voice input
 
@@ -207,7 +206,7 @@ special `single` dashboard. Splitting the view or adding a widget lets you choos
 an existing dashboard or create one, carrying the open file into it. Launching
 without a file restores the last dashboard, including `single`.
 
-![GemiHub row layout](docs/images/row.png)
+![kiokuflow-desktop row layout](docs/images/row.png)
 
 ### Knowledge remains discoverable
 
@@ -322,7 +321,7 @@ sh /tmp/kiokuflow-install.sh
 
 The installer verifies the release archive's SHA-256 digest before installation.
 Pass a release tag, such as `v1.8.0`, to choose a version that includes the
-`.app.zip` asset. Set `GEMIHUB_INSTALL_DIR` to choose another installation folder.
+`.app.zip` asset. Set `KIOKUFLOW_INSTALL_DIR` to choose another installation folder.
 Existing installations are backed up. Launch **kiokuflow-desktop** from Finder.
 
 Alternatively, extract `kiokuflow-desktop-darwin-arm64.app.zip` from GitHub Releases
@@ -402,10 +401,10 @@ reserved Store product.
 
 ## Acknowledgments
 
-GemiHub's built-in Markdown, Base, and Canvas Agent Skills include documentation
+kiokuflow-desktop's built-in Markdown, Base, and Canvas Agent Skills include documentation
 adapted from
 [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills). The
-corresponding file-format support in GemiHub was independently implemented from
+corresponding file-format support in kiokuflow-desktop was independently implemented from
 the publicly described formats and behavior; it does not incorporate Obsidian
 source code. Canvas support follows the open
 [JSON Canvas specification](https://jsoncanvas.org/).
@@ -414,7 +413,7 @@ We are grateful to Steph Ango (@kepano), the project contributors, and the
 maintainers of JSON Canvas for making their work available to the community. See
 [Third-Party Notices](THIRD_PARTY_NOTICES.md) for copyright and license details.
 
-GemiHub's WYSIWYG Markdown editor uses
+kiokuflow-desktop's WYSIWYG Markdown editor uses
 [takeshy/wysimark-lite](https://github.com/takeshy/wysimark-lite), a lightweight
 fork of [portive/wysimark](https://github.com/portive/wysimark). We thank the
 Wysimark authors and contributors for the foundation they made available under
@@ -424,7 +423,7 @@ kiokuflow-desktop is built with [Wails](https://wails.io/)
 ([wailsapp/wails](https://github.com/wailsapp/wails)). We thank Lea Anthony and
 the Wails contributors for making the framework available under the MIT License.
 
-GemiHub is an independent project and is not affiliated with or endorsed by
+kiokuflow-desktop is an independent project and is not affiliated with or endorsed by
 Obsidian.
 
 

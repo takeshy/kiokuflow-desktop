@@ -12,23 +12,22 @@ Chatはサイドバーの通常幅・拡張幅のワンクリック切替、コ�
 [Microsoft Storeで入手](https://apps.microsoft.com/detail/9PH8RH26NTD5) ·
 [プライバシーポリシー](https://takeshy.github.io/kiokuflow-desktop/privacy.html)
 
-![PDFとHTMLの調査ノートを比較するGemiHubワークスペース](docs/images/col.png)
+![PDFとHTMLの調査ノートを比較するkiokuflow-desktopワークスペース](docs/images/col.png)
 
 ## プロンプトではなく、いま取り組んでいるものから始める
 
-**多くのAIツールはチャットボックスから始まります。GemiHubは、いま読んでいるものから始まります。**
+**多くのAIツールはチャットボックスから始まります。kiokuflow-desktopは、いま読んでいるものから始まります。**
 ドキュメントを開き、重要な箇所を選択すれば、その作業と周辺情報をChat、メモ、Workflowの根拠あるコンテキストとして使えます。元の資料を離れ、その意味をプロンプトとして組み立て直す必要はありません。
 
 **AIを使うための最高のインターフェースは、構文ではなく意図です。**
-GemiHubでは、「この選択範囲について聞く」「これをメモする」「これらのnoteを整理する」「このWorkflowを実行する」といった意図そのものがインターフェースになります。file、選択範囲、現在のWorkspaceがコンテキストを運び、ユーザーは意図を伝えます。
+kiokuflow-desktopでは、「この選択範囲について聞く」「これをメモする」「これらのnoteを整理する」「このWorkflowを実行する」といった意図そのものがインターフェースになります。file、選択範囲、現在のWorkspaceがコンテキストを運び、ユーザーは意図を伝えます。
 
 ## このアプリで実現したかったこと
 
-GemiHub
-Desktopは、これまで自作してきた3つのプロジェクトの発想を組み合わせたアプリです。
+kiokuflow-desktopは、これまで自作してきた3つのプロジェクトの発想を組み合わせたアプリです。
 
 - **[mdwys](https://github.com/takeshy/mdwys)**の、すぐ開けてメモと出典を結びつけられるドキュメント閲覧・編集体験
-- **[GemiHub](https://github.com/takeshy/gemihub)**の、RAG、OKF、AI Chat、Dashboard、Workflow機能
+- **[kiokuflow](https://github.com/takeshy/kiokuflow)**の、RAG、OKF、AI Chat、Dashboard、Workflow機能
 - **[obsidian-llm-hub](https://github.com/takeshy/obsidian-llm-hub)**で試してきた、LLM CLIとローカルmodelの連携
 
 目標は、オンラインサービスを必須にせず、普段使いできる軽量なMarkdownアプリでAIをフル活用することです。runtimeを必要としない単一実行ファイルとして配布し、現在のWindows amd64 buildは20 MB未満です。
@@ -70,21 +69,21 @@ kiokuflow-desktopは、内蔵のドキュメント機能やAI機能だけに限�
 → Plugins**からPluginを追加すると、用途に特化したアプリケーションを同じローカルWorkspace内で利用できます。
 
 Desktop 専用パッチは、リリースの `hostPatches` に `kiokuflow-desktop` を指定します。
-従来の `gemihub-desktop` を指定したリリースもインストールできます。
+旧識別子を指定したプラグインのリリースもインストールできます。
 
 同じ画面から、ポータブルな[Agent Plugins v1.0.0](https://agent-plugins.org/)も利用できます。公開GitHub
 packageをpreviewしてinstallすると、含まれるAgent Skillsとstdio／Streamable HTTP MCP
-Serverが追加されます。packageはcommitへ固定され、GemiHub固有のUI Pluginとは独立して有効化、更新、削除できます。更新内容はinstall前にpreviewされ、MCP
+Serverが追加されます。packageはcommitへ固定され、kiokuflow-desktop固有のUI Pluginとは独立して有効化、更新、削除できます。更新内容はinstall前にpreviewされ、MCP
 Serverはtest後にのみ有効化できます。更新で接続設定が変わった場合、以前の承認は自動的に解除されます。
 
 - **[Audio Score](https://github.com/takeshy/hub-audio-score)**：機械学習による音高検出、音源分離、MIDI入出力、PDF出力、任意のAIコード解析を使い、音声から再生可能な楽譜を作成します。
 - **[Accounting](https://github.com/takeshy/hub-accounting)**：Beancount互換の複式簿記、取引入力、検証、財務レポートを追加し、帳簿はplain textのまま保持します。
 - **[Ronginus](https://github.com/takeshy/hub-ronginus)**：設定済みの複数AI・ローカルmodelへ異なる役割を与えて討論させ、結論と投票結果をまとめます。
-- **[Google Drive Sync](https://github.com/takeshy/gemihub-gdrive)**：Desktop
-  Workspace全体をGemiHubのGoogle Drive rootへ接続し、Pull/Push対象の事前確認とfile単位のconflict解消を提供します。
+- **[Google Drive Sync](https://github.com/takeshy/kiokuflow-gdrive)**：Desktop
+  Workspace全体をkiokuflowのGoogle Drive rootへ接続し、Pull/Push対象の事前確認とfile単位のconflict解消を提供します。
 
 AIは任意です。API key、cloud
-account、network接続がなくても、GemiHubはローカルのドキュメント・ナレッジWorkspaceとして動作します。
+account、network接続がなくても、kiokuflow-desktopはローカルのドキュメント・ナレッジWorkspaceとして動作します。
 
 ## 音声入力
 
@@ -157,7 +156,7 @@ PDF、HTMLの調査ノート、Markdown、各種ツールを行・列に配置�
 
 ExplorerやFinderから関連付けられたファイルを開くと、特殊な `single` Dashboardでそのファイルだけを表示します。分割やウィジェット追加を選ぶと、既存のDashboardを選択するか新規作成でき、開いていたファイルを引き継ぎます。ファイルを指定せずに起動すると、`single` を含む前回のDashboardを復元します。
 
-![GemiHubの行レイアウト](docs/images/row.png)
+![kiokuflow-desktopの行レイアウト](docs/images/row.png)
 
 ### 知識を見失わない
 
@@ -242,7 +241,7 @@ sh /tmp/kiokuflow-install.sh
 
 installerは配布archiveのSHA-256を検証してからinstallします。
 `.app.zip` を含むreleaseのtag（例: `v1.8.0`）を引数に渡すとversionを指定できます。
-配置先は環境変数 `GEMIHUB_INSTALL_DIR` で変更できます。既存アプリはbackupされます。
+配置先は環境変数 `KIOKUFLOW_INSTALL_DIR` で変更できます。既存アプリはbackupされます。
 Finderから **kiokuflow-desktop** を起動してください。
 
 手動の場合はGitHub Releasesの `kiokuflow-desktop-darwin-arm64.app.zip` を展開し、
@@ -331,9 +330,9 @@ GeminiはAI設定のnative Geminiキー、Jevは直接キーまたは明示的�
 
 ## 謝辞
 
-GemiHub に組み込まれている Markdown、Base、Canvas の Agent Skill
+kiokuflow-desktop に組み込まれている Markdown、Base、Canvas の Agent Skill
 には、[kepano/obsidian-skills](https://github.com/kepano/obsidian-skills)
-を参考に翻案したドキュメントが含まれます。これらのファイル形式に対応する GemiHub
+を参考に翻案したドキュメントが含まれます。これらのファイル形式に対応する kiokuflow-desktop
 の機能は、公開されている仕様と振る舞いをもとに独自実装したものであり、Obsidian
 のソースコードは使用していません。Canvas は、オープンな
 [JSON Canvas 仕様](https://jsoncanvas.org/)に準拠しています。
@@ -342,7 +341,7 @@ GemiHub に組み込まれている Markdown、Base、Canvas の Agent Skill
 Ango（@kepano）氏、プロジェクトのコントリビューター、JSON Canvas
 のメンテナーの皆様に、心より敬意と感謝を表します。著作権およびライセンスの詳細は、[第三者ライセンス通知](THIRD_PARTY_NOTICES.md)をご覧ください。
 
-GemiHub の WYSIWYG Markdown
+kiokuflow-desktop の WYSIWYG Markdown
 エディターには、[portive/wysimark](https://github.com/portive/wysimark)
 を軽量化したフォークである
 [takeshy/wysimark-lite](https://github.com/takeshy/wysimark-lite)
@@ -354,7 +353,7 @@ kiokuflow-desktop は
 License のもとでフレームワークを公開してくださった Lea Anthony 氏と Wails
 のコントリビューターの皆様に、敬意と感謝を表します。
 
-GemiHub は独立したプロジェクトであり、Obsidian との提携または Obsidian
+kiokuflow-desktop は独立したプロジェクトであり、Obsidian との提携または Obsidian
 による承認を受けたものではありません。
 
 
