@@ -1352,14 +1352,15 @@ export function settingsForModel(
 }
 
 // Codex and Antigravity keep their own transcripts, so a chat can resume them
-// instead of replaying its history. A history limit or per-turn routing needs
-// the replayed history, so those turns always start over.
+// instead of replaying its history. The history limit applies only to the turn
+// that starts a transcript. Per-turn routing changes the capabilities each
+// message, so those turns always start over.
 export function usesNativeCliSession(
-  settings: Pick<ChatSettings, "provider" | "cliType" | "chatHistoryLimit" | "chatRoutingEnabled">,
+  settings: Pick<ChatSettings, "provider" | "cliType" | "chatRoutingEnabled">,
 ): boolean {
   return settings.provider === "cli" &&
     (settings.cliType === "codex" || settings.cliType === "antigravity") &&
-    settings.chatHistoryLimit == null && !settings.chatRoutingEnabled;
+    !settings.chatRoutingEnabled;
 }
 
 // Only the CLI that answered a turn holds it in its transcript. Every other

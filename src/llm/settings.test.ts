@@ -632,12 +632,13 @@ test("manually registered API IDs work before discovery and remain scoped to the
   expect(configuredModelOptions(changed)).toEqual([]);
 });
 
-test("chats resume Codex and Antigravity transcripts only when the full history would be sent", () => {
+test("chats resume Codex and Antigravity transcripts unless routing is on", () => {
   const base = { ...defaultChatSettings, provider: "cli" as const, chatHistoryLimit: null, chatRoutingEnabled: false };
   assertEquals(usesNativeCliSession({ ...base, cliType: "antigravity" }), true);
   assertEquals(usesNativeCliSession({ ...base, cliType: "codex" }), true);
   assertEquals(usesNativeCliSession({ ...base, cliType: "claude" }), false);
-  assertEquals(usesNativeCliSession({ ...base, cliType: "antigravity", chatHistoryLimit: 4 }), false);
+  // The limit shapes only the turn that starts a transcript.
+  assertEquals(usesNativeCliSession({ ...base, cliType: "antigravity", chatHistoryLimit: 4 }), true);
   assertEquals(usesNativeCliSession({ ...base, cliType: "antigravity", chatRoutingEnabled: true }), false);
   assertEquals(usesNativeCliSession({ ...base, cliType: "antigravity", provider: "gemini" }), false);
 });
