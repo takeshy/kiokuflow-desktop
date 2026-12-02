@@ -170,7 +170,7 @@ References: [Gemini API](https://ai.google.dev/gemini-api/docs/generate-content/
 
 Paste an image into the composer to attach it. Subsequent messages can refer to the original attachment. Use the fork button beside a user message to edit and resend it with its attachments in a new conversation. The original conversation stays in history. In AI settings, **Prior messages sent with each chat request** controls replay. Leave it blank for unlimited history or enter `0` to send only the current message.
 
-Choose skills and MCP servers in the same searchable menu. The built-in `/skill-creator` helps write reusable Workspace skills. A skill can name a relative file such as `systemPrompt: SYSTEM.md` in its frontmatter. Active skills' prompt files and the local date and time are added to each chat request.
+A new chat carries over the skills selected in the previous chat. Your first chat starts with none selected, and switching files keeps your selection. Choose skills and MCP servers in the same searchable menu. The built-in `/skill-creator` helps write reusable Workspace skills. A skill can name a relative file such as `systemPrompt: SYSTEM.md` in its frontmatter. Active skills' prompt files and the local date and time are added to each chat request.
 
 In AI settings, a provider's **Manual chat model ID** field accepts an exact API model ID. To use Claude Code, verify **Claude CLI** under CLI providers and select it in Chat. Claude receives text files, images and PDFs through print mode. The current turn includes all supported attachments. Earlier attachments share a 16 MiB base64 budget, newest first. When file tools are enabled, Claude can read files in the active Workspace. Additional working directories follow your Claude Code permission settings.
 

@@ -1161,21 +1161,9 @@ const ALL_BUILTIN_SKILLS: BuiltinSkillDefinition[] = [
   },
 ];
 
-/** Default built-in skills to auto-activate in new chats. */
-export const DEFAULT_BUILTIN_SKILL_IDS = ["markdown"];
-
 /** Get the folder path used as identifier for a built-in skill. */
 export function builtinFolderPath(id: string): string {
   return `${BUILTIN_SKILL_PREFIX}${id}`;
-}
-
-/** Select the format-specific skill for the active Workspace file. */
-export function contextualBuiltinFolderPath(path: string | undefined): string | null {
-  const lower = path?.toLowerCase() ?? "";
-  if (lower.endsWith(".canvas")) return builtinFolderPath("json-canvas");
-  if (lower.endsWith(".base")) return builtinFolderPath("base");
-  if (lower.endsWith(".dashboard")) return builtinFolderPath("dashboard");
-  return null;
 }
 
 /** Check if a folder path refers to a built-in skill. */

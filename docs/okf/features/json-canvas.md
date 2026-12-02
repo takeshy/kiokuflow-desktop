@@ -30,4 +30,4 @@ file nodeは画像またはMarkdownのpreviewを表示し、その他のtext fil
 
 # AIとの連携
 
-`.canvas`を開いている間は、built-in skillのjson-canvasが自動的にactiveになり、AIがCanvasの構造を理解した上で編集を支援できます（[Agent Skills](/features/agent-skills-commands.md)参照）。
+Chatで `/json-canvas` を呼び出すと、Canvasの構造に沿った編集をAIに依頼できます（[Agent Skills](/features/agent-skills-commands.md)参照）。

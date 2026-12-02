@@ -81,12 +81,7 @@ import {
   skillWorkflowTool,
   type WorkspaceSkill,
 } from "../skills/skills";
-import {
-  builtinFolderPath,
-  contextualBuiltinFolderPath,
-  DEFAULT_BUILTIN_SKILL_IDS,
-  isBuiltinSkillPath,
-} from "../skills/builtinSkills";
+import { builtinFolderPath } from "../skills/builtinSkills";
 import { executeWorkflow } from "../workflow/executor";
 import { appendWorkflowHistory } from "../workflow/history";
 import { parseWorkflowFile } from "../workflow/parser";
@@ -146,7 +141,7 @@ import { proposedPendingFileContent } from "./pendingFileAction";
 import { resolveSlashCommand, skillsForSlashCommand } from "./slashCommands";
 import { extractChatHtmlDocument } from "./chatHtmlPreview";
 import { sanitizePreviewDocument } from "../lib/sanitizeHtml";
-import { deduplicateEmptyNewChats, isEmptyNewChat } from "./chatHistory";
+import { newSession, openNewChat, sessionID, type ChatSession, type StoredChatHistory } from "./chatHistory";
 import {
   chatRagWarnings,
   formatRagSearchToolResult,
@@ -167,25 +162,6 @@ import { chatExternalUrl, chatLocalFileRef } from "./chatLocalLink";
 
 const CHAT_HISTORY_STATE_FILE = "chat-history";
 const initializedHistoryScopes = new Set<string>();
-
-interface ChatSession {
-  id: string;
-  title: string;
-  messages: ChatMessage[];
-  cliSessionIds: Partial<Record<CLIType, string>>;
-  googleSearchHistory?: boolean;
-  activeSkillPaths: string[];
-  dismissedContextSkillPaths: string[];
-  activeOkfBundleIds: string[];
-  activeMcpServerNames: string[] | null;
-  createdAt: number;
-  updatedAt: number;
-}
-
-interface StoredChatHistory {
-  activeSessionId: string;
-  sessions: ChatSession[];
-}
 
 interface AttachedFile {
   path: string;
@@ -343,11 +319,6 @@ function PendingFileDiff({
   );
 }
 
-function sessionID(): string {
-  return globalThis.crypto?.randomUUID?.() ??
-    `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
 function supportsNativeWebSearch(settings: ChatSettings): boolean {
   if (settings.provider === "gemini" || settings.provider === "vertex") {
     return true;
@@ -382,24 +353,6 @@ function supportsOnDemandRag(settings: ChatSettings): boolean {
   return settings.provider !== "cli" || settings.cliType === "codex";
 }
 
-function newSession(messages: ChatMessage[] = []): ChatSession {
-  const now = Date.now();
-  return {
-    id: sessionID(),
-    title: "New chat",
-    messages,
-    cliSessionIds: {},
-    activeSkillPaths: DEFAULT_BUILTIN_SKILL_IDS.map((id) =>
-      `${builtinFolderPath(id)}/SKILL.md`
-    ),
-    dismissedContextSkillPaths: [],
-    activeOkfBundleIds: [],
-    activeMcpServerNames: [],
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
 function sessionsForAppStart(
   scope: string,
   stored: StoredChatHistory,
@@ -407,23 +360,7 @@ function sessionsForAppStart(
   if (initializedHistoryScopes.has(scope)) return stored;
   initializedHistoryScopes.add(scope);
 
-  const sessions = deduplicateEmptyNewChats(stored.sessions);
-  const existingEmpty = sessions.find(isEmptyNewChat);
-  if (existingEmpty) {
-    return {
-      activeSessionId: existingEmpty.id,
-      sessions: [
-        { ...existingEmpty, activeMcpServerNames: [] },
-        ...sessions.filter((session) => session.id !== existingEmpty.id),
-      ],
-    };
-  }
-
-  const created = newSession();
-  return {
-    activeSessionId: created.id,
-    sessions: [created, ...sessions],
-  };
+  return openNewChat(stored, true);
 }
 
 function normalizeSessions(value: unknown): ChatSession[] {
@@ -433,9 +370,7 @@ function normalizeSessions(value: unknown): ChatSession[] {
     cliSessionIds: session.cliSessionIds ?? {},
     activeSkillPaths: Array.isArray(session.activeSkillPaths)
       ? session.activeSkillPaths
-      : DEFAULT_BUILTIN_SKILL_IDS.map((id) =>
-        `${builtinFolderPath(id)}/SKILL.md`
-      ),
+      : [],
     dismissedContextSkillPaths:
       Array.isArray(session.dismissedContextSkillPaths)
         ? session.dismissedContextSkillPaths.filter((path): path is string =>
@@ -471,6 +406,9 @@ async function loadStoredSessions(): Promise<StoredChatHistory> {
   const parsed = JSON.parse(content) as Partial<StoredChatHistory>;
   const sessions = normalizeSessions(parsed.sessions);
   return {
+    lastSelectedSkillPaths: Array.isArray(parsed.lastSelectedSkillPaths)
+      ? parsed.lastSelectedSkillPaths.filter((path): path is string => typeof path === "string")
+      : undefined,
     activeSessionId: typeof parsed.activeSessionId === "string"
       ? parsed.activeSessionId
       : sessions[0].id,
@@ -861,32 +799,17 @@ export function ChatPanel({
     (update: string[] | ((paths: string[]) => string[])) => {
       if (!activeSession) return;
       setSessions((current) =>
-        current.map((session) =>
-          session.id !== activeSession.id ? session : {
+        current.map((session) => {
+          if (session.id !== activeSession.id) return session;
+          const paths = typeof update === "function" ? update(session.activeSkillPaths) : update;
+          return {
             ...session,
-            activeSkillPaths: typeof update === "function"
-              ? update(session.activeSkillPaths ?? [])
-              : update,
+            activeSkillPaths: paths,
+            // A manual selection also clears an older chat's dismissal for Decisions.
+            dismissedContextSkillPaths: session.dismissedContextSkillPaths.filter(path => !paths.includes(path)),
             updatedAt: Date.now(),
-          }
-        )
-      );
-    },
-    [activeSession?.id],
-  );
-  const setDismissedContextSkillPaths = useCallback(
-    (update: string[] | ((paths: string[]) => string[])) => {
-      if (!activeSession) return;
-      setSessions((current) =>
-        current.map((session) =>
-          session.id !== activeSession.id ? session : {
-            ...session,
-            dismissedContextSkillPaths: typeof update === "function"
-              ? update(session.dismissedContextSkillPaths ?? [])
-              : update,
-            updatedAt: Date.now(),
-          }
-        )
+          };
+        })
       );
     },
     [activeSession?.id],
@@ -972,38 +895,11 @@ export function ChatPanel({
     /(?:3|3\.1)-pro|3\.8-flash/i.test(settings.model)
       ? ["default", "none", "low", "medium", "high"]
       : ["default", "none", "minimal", "low", "medium", "high"];
-  const selectedSkills = useMemo(
+  const activeSkills = useMemo(
     () =>
       skills.filter((skill) => activeSkillPaths.includes(skill.skillFilePath)),
     [activeSkillPaths, skills],
   );
-  const contextBuiltinPath = useMemo(
-    () => contextualBuiltinFolderPath(activeFile?.path),
-    [activeFile?.path],
-  );
-  const activeSkills = useMemo(() => {
-    if (!contextBuiltinPath) return selectedSkills;
-    const context = skills.find((skill) =>
-      skill.folderPath === contextBuiltinPath
-    );
-    if (
-      context &&
-      dismissedContextSkillPaths.includes(context.skillFilePath) &&
-      !activeSkillPaths.includes(context.skillFilePath)
-    ) return selectedSkills;
-    return [
-      ...(context ? [context] : []),
-      ...selectedSkills.filter((skill) =>
-        !isBuiltinSkillPath(skill.folderPath) || skill.folderPath === builtinFolderPath("skill-creator")
-      ),
-    ];
-  }, [
-    activeSkillPaths,
-    contextBuiltinPath,
-    dismissedContextSkillPaths,
-    selectedSkills,
-    skills,
-  ]);
   const activeMcpServers = useMemo(() => {
     const selectedNames = activeSession?.activeMcpServerNames;
     if (
@@ -1170,6 +1066,8 @@ export function ChatPanel({
       // Serialize after the debounce so streamed updates do not re-encode history.
       const serialized = JSON.stringify({
         activeSessionId: activeID,
+        // The history limit can omit an older conversation that is still open.
+        lastSelectedSkillPaths: sessions.find(session => session.id === activeID)?.activeSkillPaths,
         sessions: retainedSessions.map((session) => ({
           ...session,
           messages: session.messages.slice(-100).map(messageForStorage),
@@ -1564,14 +1462,9 @@ export function ChatPanel({
   };
 
   const createChat = () => {
-    const existing = sessions.find(isEmptyNewChat);
-    if (existing) {
-      setActiveID(existing.id);
-      return;
-    }
-    const created = newSession();
-    setSessions((current) => [created, ...current]);
-    setActiveID(created.id);
+    const next = openNewChat({ sessions, activeSessionId: activeID });
+    setSessions(next.sessions);
+    setActiveID(next.activeSessionId);
   };
 
   const forkFromMessage = (index: number) => {
@@ -1610,7 +1503,7 @@ export function ChatPanel({
       setSessions(remaining);
       setActiveID(remaining[0].id);
     } else {
-      const created = newSession();
+      const created = newSession([], activeSkillPaths);
       setSessions([created]);
       setActiveID(created.id);
     }
@@ -3010,11 +2903,6 @@ export function ChatPanel({
                     setActiveSkillPaths((paths) =>
                       paths.filter((path) => path !== skill.skillFilePath)
                     );
-                    if (skill.folderPath === contextBuiltinPath) {
-                      setDismissedContextSkillPaths((
-                        paths,
-                      ) => [...new Set([...paths, skill.skillFilePath])]);
-                    }
                   }}
                 >
                   <X size={10} />
@@ -3327,15 +3215,6 @@ export function ChatPanel({
                         active.skillFilePath === skill.skillFilePath
                       )}
                       onChange={(event) => {
-                        if (skill.folderPath === contextBuiltinPath) {
-                          setDismissedContextSkillPaths((paths) =>
-                            event.target.checked
-                              ? paths.filter((path) =>
-                                path !== skill.skillFilePath
-                              )
-                              : [...new Set([...paths, skill.skillFilePath])]
-                          );
-                        }
                         setActiveSkillPaths((paths) =>
                           event.target.checked
                             ? [...new Set([...paths, skill.skillFilePath])]

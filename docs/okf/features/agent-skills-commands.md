@@ -17,9 +17,9 @@ Agent Skillは `SKILL.md` を中心に、AIが特定作業を行うための説�
 
 Skillは「作業のしかた」をAIへ教えるのに向きます。製品仕様や業務用語など「回答の根拠となる知識」は[OKF](/features/okf-knowledge.md)、大量文書の検索は[Local RAG](/features/local-rag.md)を使います。外部から取得したSkillは指示とWorkflow内容を確認してから有効化してください。
 
-# built-in skillsと自動切り替え
+# 組み込みスキルの選択
 
-built-in skillsはmarkdown、json-canvas、base、dashboard、skill-creatorで、既定でactiveなのはmarkdownだけです。`.canvas`、`.base`、`.dashboard`のファイルを開いている間は、対応するbuilt-in skillがそのsessionの選択へ自動的に追加されます。別ファイルへ切り替えると追加分は外れ、ユーザーが選んだskillだけに戻ります。
+初回はスキルがすべて未選択です。同じワークスペースで新規チャットを開くと、直前のチャットで選んだスキルを引き継ぎます。アプリを再起動した場合も同様です。ファイルを開いたり切り替えたりしても、チャットの選択は変わりません。必要に応じてメニューから `markdown`、`json-canvas`、`base`、`dashboard`、`skill-creator` を選ぶか、`/markdown` のように入力して呼び出します。Decisions のチャットルーティングを有効にすると、送信時にそのメッセージに合うスキルを追加できます。
 
 空のChatに表示される **Build Dashboards with AI** は、dashboard built-in skillを有効にし、目的と必要なwidgetをAIに相談する下書きを入力するshortcutです。押しただけでは送信やfile作成は行われません。
 

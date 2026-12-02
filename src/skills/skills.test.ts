@@ -1,7 +1,7 @@
 import { test } from "vitest";
 import { assertEquals } from "../testing/assert";
 import { buildSkillMarkdown, buildSkillSystemPrompt, collectSkillWorkflows, deriveWorkflowInputVariables, extractSkillCapabilities, loadActiveSkillContents, parseWorkspaceSkill, updateSkillWorkflowInputVariables } from "./skills.ts";
-import { contextualBuiltinFolderPath, getBuiltinSkillMetadata, loadBuiltinSkill } from "./builtinSkills.ts";
+import { getBuiltinSkillMetadata, loadBuiltinSkill } from "./builtinSkills.ts";
 
 const markdown = `---
 name: Code Review
@@ -39,9 +39,6 @@ test("built-in agent skills include the Workspace skill families", () => {
   const markdownSkill = loadBuiltinSkill("__builtin__/markdown");
   assertEquals(markdownSkill?.instructions.includes("Extended Markdown"), true);
   assertEquals((markdownSkill?.references.length ?? 0) > 0, true);
-  assertEquals(contextualBuiltinFolderPath("boards/plan.canvas"), "__builtin__/json-canvas");
-  assertEquals(contextualBuiltinFolderPath("data/projects.base"), "__builtin__/base");
-  assertEquals(contextualBuiltinFolderPath("home.dashboard"), "__builtin__/dashboard");
 });
 
 test("built-in skill guidance matches implemented format capabilities", () => {
