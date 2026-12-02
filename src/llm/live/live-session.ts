@@ -24,6 +24,7 @@ export interface LiveOptions extends LiveFileAccess {
   instructions: string;
   language: Language;
   microphoneId: string;
+  thinkingLevel?: "LOW" | "MEDIUM" | "HIGH";
   webSearch?: boolean;
 }
 
@@ -69,6 +70,7 @@ export function liveInstructions(
     access.fileAccess
       ? "Use the available read-only tools to consult Workspace files and cite their names when answering."
       : "",
+    access.writeAccess ? "Only create or append a Markdown note when the user explicitly requests it in this voice conversation. Clarify the destination if needed. Preserve dictated wording and report the saved path after success." : "",
     access.ragEnabled
       ? `Use ${RAG_SEARCH_TOOL_NAME} to consult the selected RAG index when the question concerns indexed material. Cite the source file names.`
       : "",

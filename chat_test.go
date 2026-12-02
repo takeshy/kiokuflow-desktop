@@ -946,3 +946,34 @@ func TestChatOpenCodeLocalUsesSessionAPI(t *testing.T) {
 		t.Fatalf("unexpected OpenCode model payload: %#v", model)
 	}
 }
+
+func TestMistralChatTypedThinkingAndAttachmentReplay(t *testing.T) {
+	previous := chatHTTPClient
+	defer func() { chatHTTPClient = previous }()
+	iteration := 0
+	chatHTTPClient = &http.Client{Transport: chatRoundTripFunc(func(request *http.Request) (*http.Response, error) {
+		var payload struct{ Messages []openAIMessage }
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		encoded, _ := json.Marshal(payload.Messages)
+		if !bytes.Contains(encoded, []byte("data:image/png;base64,YQ==")) {
+			t.Fatal("lost history attachment")
+		}
+		body := `{"choices":[{"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"plan"}]}],"tool_calls":[{"index":0,"id":"1","type":"function","function":{"name":"missing","arguments":"{}"}}]}}]}`
+		if iteration == 1 {
+			if !bytes.Contains(encoded, []byte(`"thinking":[{"text":"plan","type":"text"}]`)) || bytes.Contains(encoded, []byte("reasoning_content")) {
+				t.Fatalf("invalid tool-loop replay: %s", encoded)
+			}
+			body = `{"choices":[{"delta":{"content":[{"type":"text","text":"answer"}]}}]}`
+		}
+		iteration++
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("data: " + body + "\n\ndata: [DONE]\n\n"))}, nil
+	})}
+	result, err := NewApp().chatOpenAI(ChatRequest{Endpoint: "https://api.mistral.ai/v1", Model: "model", Messages: []ChatMessage{
+		{Role: "user", Content: "photo", Attachments: []ChatAttachment{{MimeType: "image/png", Data: "YQ=="}}}, {Role: "assistant", Content: "OK"}, {Role: "user", Content: "follow up"},
+	}})
+	if err != nil || iteration != 2 || result.Content != "answer" || result.Thinking != "plan" {
+		t.Fatalf("result: %#v, err: %v", result, err)
+	}
+}

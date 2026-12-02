@@ -52,6 +52,18 @@ export interface TranslationStrings {
   "live.provider": string;
   "live.model": string;
   "live.voice": string;
+  "chat.fork": string;
+  "settings.agyUpdate": string;
+  "settings.agyProbeFailed": string;
+  "chat.agyGroundedHistory": string;
+  "chat.ragSearchFailed": string;
+  "chat.unsupportedFiles": string;
+  "chat.forkLegacy": string;
+  "chat.pasteFailed": string;
+  "live.thinkingLevel": string;
+  "live.speaker": string;
+  "live.defaultSpeaker": string;
+  "live.writeAccess": string;
   "live.ready": string;
   "live.connecting": string;
   "live.connected": string;
@@ -568,6 +580,18 @@ const en: TranslationStrings = {
   "live.provider": "Provider",
   "live.model": "Model",
   "live.voice": "Voice",
+  "chat.fork": "Fork chat from this message",
+  "settings.agyUpdate": "Run agy update, then click Verify CLI again. This version does not support stream-json chat.",
+  "settings.agyProbeFailed": "Antigravity could not complete the test chat. Check your CLI login.",
+  "chat.agyGroundedHistory": "Google Search was enabled in this chat, so the earlier conversation is not sent to Antigravity.",
+  "chat.ragSearchFailed": "RAG search failed, so this reply does not use the index: {error}",
+  "chat.unsupportedFiles": "Unsupported attachments:",
+  "chat.forkLegacy": "This older message only saved attachment names. Reattach the files before sending.",
+  "chat.pasteFailed": "Could not read the pasted image.",
+  "live.thinkingLevel": "Thinking level",
+  "live.speaker": "Speaker",
+  "live.defaultSpeaker": "System default",
+  "live.writeAccess": "Allow creating and appending Workspace notes",
   "live.ready": "Ready to start",
   "live.connecting": "Connecting…",
   "live.connected": "Conversation in progress",
@@ -1120,6 +1144,18 @@ const ja: TranslationStrings = {
   "live.provider": "プロバイダー",
   "live.model": "モデル",
   "live.voice": "声",
+  "chat.fork": "このメッセージから会話を分岐",
+  "settings.agyUpdate": "このバージョンは stream-json チャットに対応していません。agy update を実行してから、もう一度 Verify CLI を押してください。",
+  "settings.agyProbeFailed": "Antigravity のテストチャットに失敗しました。CLI のログイン状態を確認してください。",
+  "chat.agyGroundedHistory": "この会話では Google 検索が有効になったことがあるため、それまでの会話は Antigravity に送りません。",
+  "chat.ragSearchFailed": "RAG 検索に失敗したため、インデックスを使わずに回答します: {error}",
+  "chat.unsupportedFiles": "未対応の添付形式です：",
+  "chat.forkLegacy": "この過去のメッセージには添付名のみ保存されています。送信前にファイルを再添付してください。",
+  "chat.pasteFailed": "貼り付けた画像を読み込めませんでした。",
+  "live.thinkingLevel": "推論レベル",
+  "live.speaker": "スピーカー",
+  "live.defaultSpeaker": "システムの既定",
+  "live.writeAccess": "ワークスペースのノートの作成と追記を許可",
   "live.ready": "開始できます",
   "live.connecting": "接続中…",
   "live.connected": "会話中",

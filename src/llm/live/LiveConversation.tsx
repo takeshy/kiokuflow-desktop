@@ -55,6 +55,9 @@ export function LiveConversation({
   );
   const [state, setState] = useState<LiveState>("idle");
   const [model, setModel] = useState<string>("");
+  const [thinkingLevel, setThinkingLevel] = useState<"LOW" | "MEDIUM" | "HIGH">("LOW");
+  const [speaker, setSpeaker] = useState("");
+  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
   const [voice, setVoice] = useState<string>("");
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState("");
@@ -62,13 +65,15 @@ export function LiveConversation({
   const [transcript, setTranscript] = useState<LiveTranscript[]>([]);
   const [includeContext, setIncludeContext] = useState(true);
   const [fileAccess, setFileAccess] = useState(false);
+  const [writeAccess, setWriteAccess] = useState(false);
+  const canWrite = !!workspace && ["all", "noSearch"].includes(settings.fileToolMode);
   const [webSearch, setWebSearch] = useState(false);
   const [searchSupported] = useState(canRenderLiveSearchSuggestions);
   const [searchSuggestions, setSearchSuggestions] = useState<string[]>([]);
   const [ragName, setRagName] = useState(settings.selectedRagSetting ?? "");
   const [ragReport, setRagReport] = useState<RagReport | null>(null);
   const ragSearchID = useRef(0);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const session = useRef<LiveSession | null>(null);
   const currentFileRef = useRef(currentFile);
@@ -92,15 +97,25 @@ export function LiveConversation({
   const selectedRag = workspace && ragNames.includes(ragName) ? ragName : "";
 
   useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
+    closeButton.current?.focus();
     const stop = () => session.current?.stop();
     window.addEventListener("pagehide", stop);
     return () => {
       window.removeEventListener("pagehide", stop);
       stop();
-      element.close();
     };
+  }, []);
+
+  useEffect(() => {
+    const devices = navigator.mediaDevices;
+    if (!devices?.enumerateDevices || typeof audio.current?.setSinkId !== "function") return;
+    let cancelled = false;
+    const refresh = () => void devices.enumerateDevices().then(items => {
+      if (!cancelled) setOutputs(items.filter(item => item.kind === "audiooutput" && item.deviceId && item.deviceId !== "default"));
+    }).catch(() => {});
+    refresh();
+    devices.addEventListener("devicechange", refresh);
+    return () => { cancelled = true; devices.removeEventListener("devicechange", refresh); };
   }, []);
 
   function close() {
@@ -135,6 +150,7 @@ export function LiveConversation({
     setRagReport(null);
     const access = {
       fileAccess: useFiles,
+      writeAccess: canWrite && writeAccess,
       discovery: useFiles && canDiscover,
       ragEnabled: !!selectedRag,
     };
@@ -142,6 +158,7 @@ export function LiveConversation({
       workspace,
       settings,
       ragName: selectedRag,
+      writeAccess: access.writeAccess,
       currentFile: () => currentFileRef.current,
     });
     const callbacks: LiveCallbacks = {
@@ -202,6 +219,7 @@ export function LiveConversation({
       apiKey,
       model: selectedModel,
       voice: selectedVoice,
+      thinkingLevel,
       microphoneId: settings.speech.microphoneId,
       instructions: liveInstructions(
         settings.systemPrompt,
@@ -215,14 +233,10 @@ export function LiveConversation({
   }
 
   return (
-    <dialog
-      ref={dialog}
+    <section
       className="live-conversation"
       aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
+      onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}
     >
       <header>
         <h2 id={titleId}>
@@ -232,6 +246,7 @@ export function LiveConversation({
         <button
           className="chat-clear"
           type="button"
+          ref={closeButton}
           onClick={close}
           aria-label={t("live.close")}
         >
@@ -271,6 +286,25 @@ export function LiveConversation({
               ))}
             </select>
           </label>
+          {selectedModel === "gemini-3.8-live-extended-thinking" && <label className="settings-field">
+            <span>{t("live.thinkingLevel")}</span>
+            <select value={thinkingLevel} disabled={!canConfigure} onChange={event => {
+              const level = event.target.value;
+              if (level === "LOW" || level === "MEDIUM" || level === "HIGH") setThinkingLevel(level);
+            }}>
+              {["LOW", "MEDIUM", "HIGH"].map(level => <option key={level}>{level}</option>)}
+            </select>
+          </label>}
+          {outputs.length > 0 && <label className="settings-field">
+            <span>{t("live.speaker")}</span>
+            <select disabled={!canConfigure} value={speaker} onChange={event => {
+              const selected = event.target.value;
+              void audio.current?.setSinkId(selected).then(() => setSpeaker(selected)).catch(error => setError(speechErrorMessage(error, t)));
+            }}>
+              <option value="">{t("live.defaultSpeaker")}</option>
+              {outputs.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `${t("live.speaker")} ${index + 1}`}</option>)}
+            </select>
+          </label>}
           <label className="settings-field">
             <span>{t("live.voice")}</span>
             <select
@@ -305,6 +339,10 @@ export function LiveConversation({
             {t(canDiscover ? "live.fileSearch" : "live.fileAccess")}
           </label>
         )}
+        {canWrite && <label className="live-conversation-check">
+          <input type="checkbox" checked={writeAccess} disabled={!canConfigure} onChange={event => setWriteAccess(event.target.checked)} />
+          {t("live.writeAccess")}
+        </label>}
         {showWebSearch && (
           <label className="live-conversation-check">
             <input
@@ -443,6 +481,6 @@ export function LiveConversation({
           </>
         )}
       </footer>
-    </dialog>
+    </section>
   );
 }

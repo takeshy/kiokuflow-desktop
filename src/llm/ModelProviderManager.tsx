@@ -19,6 +19,7 @@ export function ModelProviderManager(
     onChange: (settings: ChatSettings) => void;
   },
 ) {
+  const [manualId, setManualId] = useState("");
   const [editing, setEditing] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -65,7 +66,7 @@ export function ModelProviderManager(
       const { chatModels: models, embeddingModels } = await fetchProviderModelCatalog(profile);
       const current = latest.current.modelProfiles.find(item => item.id === profile.id);
       if (!current || ["endpoint", "apiKey", "provider", "username", "password", "localFramework"].some(key => current[key as keyof ModelProviderProfile] !== profile[key as keyof ModelProviderProfile])) return;
-      const enabledModels = current.enabledModels.filter(model => models.includes(model));
+      const enabledModels = current.enabledModels.filter(model => models.includes(model) || current.manualModels?.includes(model));
       onChange(updateModelProfile(latest.current, profile.id, {
         modelsVerified: true,
         availableModels: models,
@@ -148,8 +149,7 @@ export function ModelProviderManager(
                 aria-label={editing === profile.id
                   ? "Close provider editor"
                   : `Edit ${profile.name}`}
-                onClick={() =>
-                  setEditing(editing === profile.id ? "" : profile.id)}
+                onClick={() => { setManualId(""); setEditing(editing === profile.id ? "" : profile.id); }}
               >
                 <Pencil size={13} />
               </button>
@@ -366,11 +366,27 @@ export function ModelProviderManager(
                     <Trash2 size={13} />Delete
                   </button>
                 </div>
-                {!profile.local && !profile.modelsVerified && <small>Verify this connection before selecting chat models.</small>}
-                {!!profile.availableModels.length && (
+                {!profile.local && <form onSubmit={event => {
+                  event.preventDefault();
+                  const model = manualId.trim();
+                  if (!model || isProfileEmbeddingModel(profile, model)) return;
+                  patch(profile.id, {
+                    manualModels: [...new Set([...(profile.manualModels ?? []), model])],
+                    enabledModels: [...new Set([...profile.enabledModels, model])],
+                    model: profile.model || model,
+                  });
+                  setManualId("");
+                }}>
+                  <label>Manual chat model ID
+                    <input value={manualId} onChange={event => setManualId(event.target.value.trimStart())} />
+                  </label>
+                  <button type="submit" disabled={!manualId.trim() || isProfileEmbeddingModel(profile, manualId.trim())}>Add model</button>
+                </form>}
+                {!profile.local && !profile.modelsVerified && <small>Verify to discover models, or add a model by its exact API ID.</small>}
+                {!!(profile.availableModels.length || profile.manualModels?.length) && (
                   <fieldset className="model-checklist">
                     <legend>Enabled Chat models</legend>
-                    {profile.availableModels.map((model) => (
+                    {[...new Set([...profile.availableModels, ...(profile.manualModels ?? [])])].map((model) => (
                       <label key={model}>
                         <input
                           type="checkbox"

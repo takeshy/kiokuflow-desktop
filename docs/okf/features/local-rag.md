@@ -31,7 +31,7 @@ Gemini、OpenAI、OpenAI互換APIの接続をAI設定に登録すると、Chat�
 
 # 索引対象の範囲
 
-索引対象はWorkspace配下のMarkdown、plain text、PDFです（`.git`、`.llm-hub`、`node_modules`とsymlinkは対象外）。PDFは通常のembedding modelでは抽出可能なtextを索引します。GeminiまたはVertex AIで `gemini-embedding-2` 系modelを使う場合はPDFをpage単位のmultimodal embeddingとして扱い、PNG/JPEG画像、MP3/WAV音声、MP4/MPEG動画も索引できます。binary形式の結果は展開すると対応するmedia previewを表示します。
+索引対象はWorkspace配下のMarkdown、HTML（.html・.htm の本文）、plain text、PDFです（`.git`、`.llm-hub`、`node_modules`とsymlinkは対象外）。PDFは通常のembedding modelでは抽出可能なtextを索引します。GeminiまたはVertex AIで `gemini-embedding-2` 系modelを使う場合はPDFをpage単位のmultimodal embeddingとして扱い、PNG/JPEG画像、MP3/WAV音声、MP4/MPEG動画も索引できます。binary形式の結果は展開すると対応するmedia previewを表示します。
 
 検索時はTop K、score threshold、拡張子を一時的に指定できます。text結果のEdit画面で行う前後chunkの追加やAI Refine、Saveは、現在の検索結果としてChatへ渡す抜粋を編集する操作です。元fileと保存済みRAG indexは書き換えません。
 

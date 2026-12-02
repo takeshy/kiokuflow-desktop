@@ -19,6 +19,8 @@ export interface WorkspaceSkill {
   instructions: string;
   references: string[];
   workflows: SkillWorkflowRef[];
+  systemPromptFile?: string;
+  systemPrompt?: string;
   builtin?: boolean;
   agentPluginRevision?: string;
 }
@@ -112,7 +114,7 @@ export function updateSkillWorkflowInputVariables(skillContent: string, workflow
 }
 
 export async function syncSkillWorkflowInputVariables(workflowPath: string, workflowMarkdown: string): Promise<{ path: string; content: string } | null> {
-  if (!/^skills\/[^/]+\//i.test(workflowPath)) return null;
+  if (!/^\.?skills\/[^/]+\//i.test(workflowPath)) return null;
   const segments = workflowPath.split("/");
   const skillRoot = segments.slice(0, 2).join("/");
   const skillPath = `${skillRoot}/SKILL.md`;
@@ -130,7 +132,7 @@ function safeSkillRelativePath(path: string): boolean {
 }
 
 export function parseWorkspaceSkill(skillFilePath: string, content: string): WorkspaceSkill | null {
-  const match = skillFilePath.match(/^(skills\/[^/]+)\/SKILL\.md$/i);
+  const match = skillFilePath.match(/^(\.?skills\/[^/]+)\/SKILL\.md$/i);
   if (!match) return null;
   const folderPath = match[1];
   const folderName = folderPath.split("/").pop() || "skill";
@@ -154,6 +156,8 @@ export function parseWorkspaceSkill(skillFilePath: string, content: string): Wor
     folderPath,
     skillFilePath,
     instructions: body,
+    systemPromptFile: typeof frontmatter.systemPrompt === "string" && safeSkillRelativePath(frontmatter.systemPrompt.trim())
+      ? frontmatter.systemPrompt.trim().replace(/^\.\//, "") : undefined,
     references: [],
     workflows,
     builtin: false,
@@ -161,7 +165,7 @@ export function parseWorkspaceSkill(skillFilePath: string, content: string): Wor
 }
 
 export async function discoverWorkspaceSkills(): Promise<WorkspaceSkill[]> {
-  const paths = (await listWorkspaceFiles()).map((entry) => entry.path).filter((path) => /^skills\/[^/]+\/SKILL\.md$/i.test(path));
+  const paths = (await listWorkspaceFiles()).map((entry) => entry.path).filter((path) => /^\.?skills\/[^/]+\/SKILL\.md$/i.test(path));
   const loaded = await Promise.all(paths.map(async (path) => {
     const file = await readWorkspaceFile(path);
     return file ? parseWorkspaceSkill(path, file.content) : null;
@@ -193,7 +197,7 @@ export async function loadActiveSkillContents(skills: WorkspaceSkill[]): Promise
       const parts = skill.folderPath.split("/");
       const loaded = await loadInstalledAgentPlugin(parts[1], "", skill.agentPluginRevision);
       const source = loaded.skills.find((item) => item.name === parts[3]);
-      return source ? { ...skill, instructions: parseWorkspaceSkill(`skills/${parts[3]}/SKILL.md`, source.content)?.instructions ?? skill.instructions, references: source.references ?? [] } : skill;
+      return source ? { ...skill, instructions: parseWorkspaceSkill(`skills/${parts[3]}/SKILL.md`, source.content)?.instructions ?? skill.instructions, systemPrompt: source.systemPrompt, references: source.references ?? [] } : skill;
     }
     const prefix = `${skill.folderPath}/references/`.toLowerCase();
     const paths = inventory.filter((entry) => !entry.binary && entry.path.toLowerCase().startsWith(prefix)).map((entry) => entry.path).sort();
@@ -201,7 +205,9 @@ export async function loadActiveSkillContents(skills: WorkspaceSkill[]): Promise
       const file = await readWorkspaceFile(path);
       return file ? `[${path.slice(skill.folderPath.length + 1)}]\n${file.content}` : null;
     }))).filter((value): value is string => value !== null);
-    return { ...skill, references };
+    const systemPrompt = skill.systemPromptFile
+      ? (await readWorkspaceFile(`${skill.folderPath}/${skill.systemPromptFile}`))?.content : undefined;
+    return { ...skill, references, systemPrompt };
   }));
 }
 

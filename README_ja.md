@@ -32,7 +32,7 @@ kiokuflow-desktopは、これまで自作してきた3つのプロジェクト�
 
 目標は、オンラインサービスを必須にせず、普段使いできる軽量なMarkdownアプリでAIをフル活用することです。runtimeを必要としない単一実行ファイルとして配布し、現在のWindows amd64 buildは20 MB未満です。
 
-ファイルは通常のローカルファイルのままです。AIを使わなくても、閲覧・編集、引用付きメモ、Dashboard、Canvas、Base、Kanban、履歴、Trashを利用できます。必要なときだけ、OpenAI、Gemini、Vertex AI、Anthropic、Codex、Antigravity CLI、Local LLMへ同じWorkspaceから接続します。
+ファイルは通常のローカルファイルのままです。AIを使わなくても、閲覧・編集、引用付きメモ、Dashboard、Canvas、Base、Kanban、履歴、Trashを利用できます。必要なときだけ、OpenAI、Gemini、Vertex AI、Anthropic、Codex、Claude CLI、Antigravity CLI、Local LLMへ同じWorkspaceから接続します。
 
 **特定のmodelに依存しない設計です。**
 hosted APIでも、すでに入っているcoding CLIでも、手元で動くlocal
@@ -41,11 +41,23 @@ stepにも利用でき、providerの変更は設定の切り替えだけで済�
 
 MCP Server、Agent Skill、OKF bundle、PluginとAIをフルで活用できる環境が整っています。
 
+## Chat の添付・分岐・スキル
+
+入力欄に画像を貼り付けて送信すると、次の質問でも同じ添付を参照できます。ユーザーメッセージの横にある分岐ボタンを押すと、その時点までの会話を新しいチャットに引き継ぎ、本文と添付を編集して送り直せます。元の会話も履歴に残ります。AI 設定の **Prior messages sent with each chat request** は送信する過去のメッセージ数です。空欄で無制限、`0` で今回のメッセージのみを送ります。
+
+スキルと MCP サーバーは同じメニューで検索・選択できます。組み込みの `/skill-creator` でスキルを作成でき、`SKILL.md` の先頭に `systemPrompt: SYSTEM.md` と書くと、そのスキルを選んだときに同じフォルダーのファイルをシステムプロンプトに追加します。送信時のローカル日時も反映します。
+
+API モデル一覧にないモデルは **Manual chat model ID** で登録できます。Claude Code を使うには CLI 設定で **Claude CLI** を検証してから Chat で選びます。print モードでテキストファイル、画像、PDF を送信できます。今回の添付はすべて送信し、過去の添付は新しい順に、Base64 換算で合計 16 MiB まで再送します。ファイルツールが有効なとき、Claude は現在の Workspace 内を読み取れます。追加の作業ディレクトリには Claude Code の権限設定が適用されます。
+
+Antigravity のチャットには `--input-format stream-json` に対応した `agy` が必要です。**Verify CLI** は対応状況を確認し、短いテストメッセージを送信します。更新を案内された場合は `agy update` の後に再検証してください。履歴の件数を制限せず、チャットルーティングもオフのときは Antigravity 側の会話を再開し、新しいメッセージと現在の指示だけを送ります。それ以外の場合は、設定した件数の履歴を毎回送ります。途中で別のプロバイダが回答したときや、再開したターンが失敗したときは、次の Antigravity のターンで履歴全体から新しい会話を始めます。過去の添付には同じ 16 MiB の上限を適用します。Antigravity 自身も履歴を保存するため、Gemini・Vertex AI で Google 検索を有効にした会話では、それまでの会話を送りません。テキストは本文に含め、それ以外の添付はそのリクエスト専用の一時ディレクトリに展開します。読み取れる形式は CLI とモデルによって異なります。
+
+Jev または Gemini Decisions を有効にすると、手動選択を維持しながら、メッセージに応じてスキル、OKF、MCP を追加できます。自動選択は初期状態でオフです。Workflow の `decision` ノードは真偽値、数値のしきい値、選択肢ごとの分岐、複数の判定結果の JSON 保存に対応します。
+
 ## できること
 
 - **普段使いのMarkdownアプリにする。**
   `.md`へ関連付け、ExplorerやFinderからすぐ開き、Preview、WYSIWYG、Rawを切り替えて編集できます。**全文コピー**で、フロントマターや未保存の編集を含む Markdown 原文をコピーできます。
-- **書いた場所を忘れたメモを意味で探す。** Markdown、text、PDF、対応mediaをLocal
+- **書いた場所を忘れたメモを意味で探す。** Markdown、HTML、text、PDF、対応mediaをLocal
   RAGへ索引し、ファイル名や保存場所を思い出せなくても検索できます。
 - **雑なメモをAIに整えてもらう。**
   Chatへ清書、要約、分類、再構成を依頼し、提案されたfile変更を確認してから適用できます。
@@ -127,10 +139,14 @@ Cloud Speech-to-Text V1の設定は不要です。
 
 ## ライブ音声会話
 
+通話は Chat サイドバー内で開くため、会話中も Workspace を操作できます。
+
 Chat 上部の「ライブ音声会話」を開き、Gemini または OpenAI のモデルと声を選びます。
 AI 設定の API キーと、音声入力設定で選んだマイクを使用します。
 ミュートや、返信中に話しかけて割り込む操作ができます。会話を終了すると、
 文字起こしが現在のチャットに追加され、通常の履歴設定に従って保存されます。
+
+Gemini Extended Thinking では推論レベル（LOW・MEDIUM・HIGH）を選べます。出力機器を取得できる環境ではスピーカーも選択できます。書き込み可能な Workspace では、通話ごとにノートの作成・追記を許可できます。
 
 直近のチャットを会話の背景にできます。Workspace ファイルへの読み取り専用アクセスと
 RAG インデックスは、それぞれ有効にできます。Gemini では「Web 検索（Google）」も

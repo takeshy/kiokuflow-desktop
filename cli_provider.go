@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +20,7 @@ import (
 )
 
 type CLIVerifyResult struct {
+	Stage   string `json:"stage,omitempty"`
 	Success bool   `json:"success"`
 	Path    string `json:"path,omitempty"`
 	Version string `json:"version,omitempty"`
@@ -66,6 +70,9 @@ func (a *App) SelectCLIPath() (string, error) {
 }
 
 func (a *App) VerifyCLI(kind, customPath string) (*CLIVerifyResult, error) {
+	if kind == "antigravity" {
+		return a.verifyAntigravity(customPath), nil
+	}
 	invocation, err := resolveCLI(kind, customPath, []string{"--version"})
 	if err != nil {
 		return &CLIVerifyResult{Success: false, Error: err.Error()}, nil
@@ -125,11 +132,74 @@ func (a *App) chatCLI(request ChatRequest) (*ChatResult, error) {
 	if request.CLIType == "codex" {
 		return a.chatCodexAppServer(request)
 	}
-	if request.CLIType != "antigravity" {
+	if request.CLIType != "antigravity" && request.CLIType != "claude" {
 		return nil, fmt.Errorf("unknown CLI provider: %s", request.CLIType)
 	}
-	prompt := formatCLIHistory(request.Messages, request.SystemPrompt)
-	args := []string{"--print", prompt}
+	var args []string
+	var stdin io.Reader
+	var tempPath string
+	removeFiles := func() {
+		if tempPath != "" {
+			_ = os.RemoveAll(tempPath)
+		}
+	}
+	defer removeFiles()
+	readOutput := a.readClaudePrint
+	if request.CLIType == "claude" {
+		// Print mode receives one structured user turn on stdin, including replayed files.
+		tools := ""
+		switch requestFileToolMode(request) {
+		case "all", "readOnly":
+			tools = "Read,Glob,Grep"
+		case "noSearch":
+			tools = "Read"
+		}
+		args = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence", "--permission-mode", "dontAsk", "--tools", tools, "--strict-mcp-config", "--settings", `{"permissions":{"allow":["Read(./**)"],"blockReadsOutsideWorkingDirectories":true}}`}
+		if request.Model != "" {
+			args = append(args, "--model", request.Model)
+		}
+		if request.SystemPrompt != "" {
+			promptFile, err := os.CreateTemp("", "kiokuflow-claude-system-*.txt")
+			if err != nil {
+				return nil, err
+			}
+			tempPath = promptFile.Name()
+			_, err = promptFile.WriteString(request.SystemPrompt)
+			closeErr := promptFile.Close()
+			if err != nil {
+				return nil, err
+			}
+			if closeErr != nil {
+				return nil, closeErr
+			}
+			args = append(args, "--system-prompt-file", promptFile.Name())
+		}
+		input, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": claudePrintContent(request.Messages, cliReplayAttachmentBudget)}})
+		if err != nil {
+			return nil, err
+		}
+		stdin = bytes.NewReader(append(input, '\n'))
+	} else {
+		args = antigravityChatArgs()
+		resume := agyConversationID.MatchString(request.CLISessionID)
+		if resume {
+			args = append(args, "--conversation", request.CLISessionID)
+		}
+		prompt, directory, err := antigravityPrompt(request, resume, cliReplayAttachmentBudget)
+		tempPath = directory
+		if err != nil {
+			return nil, err
+		}
+		if directory != "" {
+			args = append(args, "--add-dir", directory)
+		}
+		input, err := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"content": prompt}})
+		if err != nil {
+			return nil, err
+		}
+		stdin = bytes.NewReader(append(input, '\n'))
+		readOutput = a.readAntigravityPrint
+	}
 	invocation, err := resolveCLI(request.CLIType, request.CLIPath, args)
 	if err != nil {
 		return nil, err
@@ -138,40 +208,281 @@ func (a *App) chatCLI(request ChatRequest) (*ChatResult, error) {
 	if workingDirectory == "" {
 		return nil, fmt.Errorf("active Workspace is not configured")
 	}
-	cmd := exec.Command(invocation.Command, invocation.Args...)
+	cmd := exec.CommandContext(request.context(a.ctx), invocation.Command, invocation.Args...)
 	cmd.Dir = workingDirectory
+	cmd.Stdin = stdin
 	cmd.Env = buildCLIEnvironment()
 	configureCLIProcess(cmd)
-	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	cmd.Stdout = &limitedWriter{writer: &stdout, remaining: 16 * 1024 * 1024}
 	cmd.Stderr = &limitedWriter{writer: &stderr, remaining: 4 * 1024 * 1024}
-
 	a.cliMu.Lock()
 	if a.cliCmd != nil {
 		a.cliMu.Unlock()
 		return nil, fmt.Errorf("another CLI request is already running")
 	}
+	events, err := cmd.StdoutPipe()
+	if err == nil {
+		cmd.Cancel = func() error {
+			err := cmd.Process.Kill()
+			// A descendant can inherit stdout after the CLI exits.
+			_ = events.Close()
+			removeFiles()
+			return err
+		}
+		cmd.WaitDelay = time.Second
+		err = cmd.Start()
+	}
+	if err != nil {
+		a.cliMu.Unlock()
+		return nil, err
+	}
 	a.cliCmd = cmd
 	a.cliMu.Unlock()
-
-	err = cmd.Run()
-	a.cliMu.Lock()
-	if a.cliCmd == cmd {
+	defer func() {
+		a.cliMu.Lock()
 		a.cliCmd = nil
+		a.cliMu.Unlock()
+	}()
+	result, streamErr := readOutput(request, events)
+	if streamErr != nil {
+		_ = cmd.Process.Kill()
 	}
-	a.cliMu.Unlock()
-	if err != nil {
+	// The reader stops at the final frame. Drain the rest so the CLI never blocks
+	// on a full pipe; Wait closes the pipe once the process exits, ending the copy.
+	go func() { _, _ = io.Copy(io.Discard, events) }()
+
+	if err := cmd.Wait(); err != nil {
+		if stderr.Len() == 0 && streamErr != nil {
+			return nil, streamErr
+		}
 		return nil, fmt.Errorf("%s", cliError(request.CLIType, err, stderr.String()))
 	}
-	content := strings.TrimSpace(stdout.String())
-	if strings.TrimSpace(content) == "" {
-		if diagnostic := strings.TrimSpace(stderr.String()); diagnostic != "" {
-			return nil, fmt.Errorf("CLI returned no response: %s", diagnostic)
-		}
-		return nil, fmt.Errorf("CLI returned no response")
+	return result, streamErr
+}
+
+const cliReplayAttachmentBudget = 16 * 1024 * 1024
+
+func (file ChatAttachment) replaySize() int {
+	if file.Text != nil && strings.HasPrefix(file.MimeType, "text/") {
+		return base64.StdEncoding.EncodedLen(len(*file.Text))
 	}
-	return &ChatResult{Content: content}, nil
+	return len(file.Data)
+}
+
+func (file ChatAttachment) decodedText() (string, error) {
+	if file.Text != nil {
+		return *file.Text, nil
+	}
+	data, err := base64.StdEncoding.DecodeString(file.Data)
+	return string(data), err
+}
+
+// Build in reverse so recent files get priority, then restore transcript order.
+func claudePrintContent(messages []ChatMessage, replayBudget int) []map[string]any {
+	blocks := []map[string]any{}
+	text := func(value string) { blocks = append(blocks, map[string]any{"type": "text", "text": value}) }
+	for i := len(messages) - 1; i >= 0; i-- {
+		message := messages[i]
+		for j := len(message.Attachments) - 1; j >= 0; j-- {
+			file := message.Attachments[j]
+			size := file.replaySize()
+			kind := ""
+			switch {
+			case strings.HasPrefix(file.MimeType, "image/"):
+				kind = "image"
+			case file.MimeType == "application/pdf":
+				kind = "document"
+			case strings.HasPrefix(file.MimeType, "text/"):
+				kind = "text"
+			}
+			if kind == "" || (file.Data == "" && !(kind == "text" && file.Text != nil)) {
+				text(fmt.Sprintf("Attachment unavailable: %s (%s)", file.Name, file.MimeType))
+				continue
+			}
+			if i < len(messages)-1 && size > replayBudget {
+				text(fmt.Sprintf("Earlier attachment omitted (size limit): %s (%s)", file.Name, file.MimeType))
+				continue
+			}
+			if kind == "text" {
+				content, err := file.decodedText()
+				if err != nil {
+					text(fmt.Sprintf("Attachment unavailable: %s (%s)", file.Name, file.MimeType))
+					continue
+				}
+				text(fmt.Sprintf("--- BEGIN FILE: %s ---\n%s\n--- END FILE: %s ---", file.Name, content, file.Name))
+			} else {
+				blocks = append(blocks, map[string]any{"type": kind, "source": map[string]any{"type": "base64", "media_type": file.MimeType, "data": file.Data}})
+				text(file.Name)
+			}
+			if i < len(messages)-1 {
+				replayBudget -= size
+			}
+		}
+		text(message.Role + ": " + message.Content)
+	}
+	slices.Reverse(blocks)
+	return blocks
+}
+
+type claudeTextBlock struct {
+	index int
+	text  strings.Builder
+}
+
+type claudeStreamMessage struct {
+	id     string
+	text   strings.Builder
+	blocks []*claudeTextBlock
+}
+
+func (m *claudeStreamMessage) block(index int) *claudeTextBlock {
+	for _, block := range m.blocks {
+		if block.index == index {
+			return block
+		}
+	}
+	block := &claudeTextBlock{index: index}
+	m.blocks = append(m.blocks, block)
+	return block
+}
+
+func (a *App) readClaudePrint(request ChatRequest, output io.Reader) (*ChatResult, error) {
+	scanner := bufio.NewScanner(output)
+	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	var thoughts strings.Builder
+	messages := map[string]*claudeStreamMessage{}
+	current := &claudeStreamMessage{}
+	var spoken []*claudeStreamMessage
+	index := -1
+	pushText := func(m *claudeStreamMessage, value string) {
+		if value == "" {
+			return
+		}
+		chunk := value
+		if m.text.Len() == 0 {
+			if len(spoken) > 0 {
+				chunk = "\n\n" + chunk
+			}
+			spoken = append(spoken, m)
+		}
+		m.text.WriteString(value)
+		a.emitChatStream(request, "text", chunk, "")
+	}
+	for scanner.Scan() {
+		var frame struct {
+			Type, Subtype, Result string
+			IsError               bool `json:"is_error"`
+			Errors                []string
+			Event                 struct {
+				Type         string
+				Message      struct{ ID string }
+				Index        *int
+				ContentBlock struct{ Type string } `json:"content_block"`
+				Delta        struct{ Type, Text, Thinking string }
+			}
+			Message json.RawMessage
+		}
+		if err := json.Unmarshal(scanner.Bytes(), &frame); err != nil {
+			// The CLI can print update or deprecation notices on stdout between frames.
+			continue
+		}
+		switch frame.Type {
+		case "stream_event":
+			event := frame.Event
+			switch event.Type {
+			case "message_start":
+				current = &claudeStreamMessage{id: event.Message.ID}
+				messages[event.Message.ID] = current
+				index = -1
+			case "content_block_start":
+				index++
+				if event.Index != nil {
+					index = *event.Index
+				}
+				if event.ContentBlock.Type == "text" {
+					current.block(index)
+				}
+			}
+			switch event.Delta.Type {
+			case "text_delta":
+				i := max(index, 0)
+				if event.Index != nil {
+					i = *event.Index
+				}
+				current.block(i).text.WriteString(event.Delta.Text)
+				pushText(current, event.Delta.Text)
+			case "thinking_delta":
+				thoughts.WriteString(event.Delta.Thinking)
+				a.emitChatStream(request, "thinking", event.Delta.Thinking, "")
+			}
+		case "assistant":
+			var snapshot struct {
+				ID      string
+				Content []struct{ Type, Text string }
+			}
+			if err := json.Unmarshal(frame.Message, &snapshot); err != nil {
+				return nil, fmt.Errorf("invalid Claude assistant snapshot: %w", err)
+			}
+			m := current
+			if snapshot.ID != "" {
+				if known := messages[snapshot.ID]; known != nil {
+					m = known
+				} else {
+					if current.id != "" {
+						current = &claudeStreamMessage{}
+					}
+					current.id = snapshot.ID
+					m = current
+					messages[snapshot.ID] = m
+				}
+			}
+			for _, block := range snapshot.Content {
+				if block.Type != "text" {
+					continue
+				}
+				value := block.Text
+				// The CLI repeats each completed text block without its stream index.
+				if len(m.blocks) > 0 {
+					value = strings.TrimPrefix(value, m.blocks[0].text.String())
+					m.blocks = m.blocks[1:]
+				}
+				pushText(m, value)
+			}
+		case "result":
+			if frame.IsError || (frame.Subtype != "" && frame.Subtype != "success") {
+				detail := strings.Join(frame.Errors, "\n")
+				if detail == "" {
+					detail = frame.Result
+				}
+				if detail == "" {
+					detail = frame.Subtype
+				}
+				return nil, fmt.Errorf("Claude CLI: %s", detail)
+			}
+			parts := make([]string, 0, len(spoken))
+			for _, m := range spoken {
+				parts = append(parts, m.text.String())
+			}
+			content := strings.Join(parts, "\n\n")
+			// Result can repeat just the last assistant message after a tool call.
+			if frame.Result != "" && frame.Result != content {
+				switch {
+				case len(spoken) == 0 || spoken[len(spoken)-1] != current:
+					parts = append(parts, frame.Result)
+				case !strings.HasSuffix(current.text.String(), frame.Result):
+					parts[len(parts)-1] = frame.Result
+				}
+				content = strings.Join(parts, "\n\n")
+			}
+			// Return at the final frame: a descendant that inherited stdout can keep
+			// the pipe open after the CLI exits, so EOF may never arrive.
+			return &ChatResult{Content: content, Thinking: thoughts.String()}, nil
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return nil, fmt.Errorf("Claude CLI returned no final result")
 }
 
 func (a *App) StopCLI() bool {
@@ -180,7 +491,11 @@ func (a *App) StopCLI() bool {
 	if a.cliCmd == nil || a.cliCmd.Process == nil {
 		return false
 	}
-	_ = a.cliCmd.Process.Kill()
+	if a.cliCmd.Cancel != nil {
+		_ = a.cliCmd.Cancel()
+	} else {
+		_ = a.cliCmd.Process.Kill()
+	}
 	return true
 }
 
@@ -266,7 +581,7 @@ func resolveCLI(kind, customPath string, args []string) (*cliInvocation, error) 
 			}
 		}
 	}
-	commandName := map[string]string{"antigravity": "agy", "codex": "codex"}[kind]
+	commandName := map[string]string{"antigravity": "agy", "codex": "codex", "claude": "claude"}[kind]
 	if commandName == "" {
 		return nil, fmt.Errorf("unknown CLI provider: %s", kind)
 	}
@@ -289,7 +604,8 @@ func windowsNPMCLIScript(kind string) string {
 		return ""
 	}
 	relative := map[string]string{
-		"codex": filepath.Join("@openai", "codex", "bin", "codex.js"),
+		"claude": filepath.Join("@anthropic-ai", "claude-code", "cli.js"),
+		"codex":  filepath.Join("@openai", "codex", "bin", "codex.js"),
 	}[kind]
 	if relative == "" {
 		return ""

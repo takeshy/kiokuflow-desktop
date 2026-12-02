@@ -9,6 +9,7 @@ import {
 export interface OkfBundle {
   id: string;
   name: string;
+  description?: string;
   builtin?: boolean;
 }
 
@@ -116,13 +117,16 @@ export async function discoverOkfBundles(root: string): Promise<OkfBundle[]> {
   });
   const bundles = await Promise.all(topLevel.map(async (indexPath) => {
     const id = dirOf(indexPath);
+    let description = "";
     let name = id.split("/").pop() || rootBasename(normalizedRoot);
     const file = await readWorkspaceFile(`${normalizedRoot}/${indexPath}`);
     if (file) {
-      const title = asString(parseFrontmatter(file.content).frontmatter.title);
+      const { frontmatter, body } = parseFrontmatter(file.content);
+      const title = asString(frontmatter.title);
+      description = (asString(frontmatter.description) || body).slice(0, 500);
       if (title) name = title;
     }
-    return { id, name };
+    return { id, name, description };
   }));
   return bundles.sort((left, right) => left.name.localeCompare(right.name));
 }
@@ -185,7 +189,7 @@ export async function fetchOkfDocument(
 ): Promise<OkfDocumentContent | null> {
   if (!activeBundleIds.includes(bundleId)) return null;
   const cleanPath = normalizePath(path);
-  if (!cleanPath || isLogFile(cleanPath)) return null;
+  if (!cleanPath || cleanPath.split("/").includes("..") || isLogFile(cleanPath)) return null;
   if (bundleId === BUILTIN_OKF_BUNDLE_ID) {
     const doc = (await builtinLoader()).find((candidate) => candidate.path === cleanPath);
     return doc ? { path: doc.path, title: doc.title, body: doc.body } : null;

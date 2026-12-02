@@ -8,6 +8,7 @@ const structural = new Set(["id", "type", "next", "trueNext", "falseNext"]);
 const suggestedProperties: Partial<Record<WorkflowNodeType, string[]>> = {
   variable: ["name", "value"],
   set: ["name", "value"],
+  decision: ["prompt", "input", "model", "decisionType", "criteria", "threshold", "branches", "questions", "saveTo"],
   if: ["condition"],
   while: ["condition"],
   command: [
@@ -110,6 +111,7 @@ const suggestedProperties: Partial<Record<WorkflowNodeType, string[]>> = {
 const defaultProperties: Record<WorkflowNodeType, Record<string, string>> = {
   variable: { name: "", value: "" },
   set: { name: "", value: "" },
+  decision: { prompt: "", input: "", decisionType: "boolean" },
   if: { condition: "" },
   while: { condition: "" },
   command: {
@@ -231,7 +233,7 @@ export function NodeEditorModal(
     () => (suggestedProperties[type] ?? []).filter((key) => !(key in draft)),
     [draft, type],
   );
-  const conditional = type === "if" || type === "while";
+  const conditional = type === "if" || type === "while" || (type === "decision" && draft.decisionType !== "batch" && draft.decisionType !== "choice");
   const addProperty = (key: string) => {
     if (key && !(key in draft)) {
       setDraft((current) => ({ ...current, [key]: "" }));
@@ -288,7 +290,7 @@ export function NodeEditorModal(
             </select>
           </label>
           {properties.map((key) => {
-            const wide = ["prompt", "content", "code", "body", "message"]
+            const wide = ["prompt", "content", "code", "body", "message", "criteria", "branches", "questions"]
               .includes(key);
             return (
               <label key={key} className={wide ? "wide" : ""}>
@@ -307,7 +309,7 @@ export function NodeEditorModal(
                   </button>
                 </span>
                 {key === "vaultTools" || key === "confirm" ? (
-                  <select value={String(draft[key] ?? "")} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))}>
+                  <select value={typeof draft[key] === "object" ? JSON.stringify(draft[key], null, 2) : String(draft[key] ?? "")} onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))}>
                     <option value="">default</option>
                     {(key === "vaultTools" ? ["all", "noSearch", "readOnly", "none"] : ["true", "false"]).map(value => <option key={value} value={value}>{value}</option>)}
                   </select>
@@ -315,7 +317,7 @@ export function NodeEditorModal(
                   ? (
                     <textarea
                       rows={5}
-                      value={String(draft[key] ?? "")}
+                      value={typeof draft[key] === "object" ? JSON.stringify(draft[key], null, 2) : String(draft[key] ?? "")}
                       onChange={(event) =>
                         setDraft((current) => ({
                           ...current,
@@ -325,7 +327,7 @@ export function NodeEditorModal(
                   )
                   : (
                     <input
-                      value={String(draft[key] ?? "")}
+                      value={typeof draft[key] === "object" ? JSON.stringify(draft[key], null, 2) : String(draft[key] ?? "")}
                       onChange={(event) =>
                         setDraft((current) => ({
                           ...current,

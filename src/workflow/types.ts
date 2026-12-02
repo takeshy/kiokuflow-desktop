@@ -4,6 +4,7 @@ export const workflowNodeTypes = [
   "variable",
   "set",
   "if",
+  "decision",
   "while",
   "command",
   "http",
@@ -42,7 +43,7 @@ export interface WorkflowNode {
 export interface WorkflowEdge {
   from: string;
   to: string;
-  label?: "true" | "false";
+  label?: string;
 }
 
 export interface Workflow {

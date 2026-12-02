@@ -1155,6 +1155,15 @@ export default function App() {
     readStored(ENCRYPTION_DIRECTORY_KEY, "Secrets")
   );
   const [cliStatus, setCLIStatus] = useState("");
+  const [cliVerifying, setCLIVerifying] = useState(false);
+  const changeCLIPath = (type: CLIType, path: string) => {
+    setCLIStatus("");
+    setChatSettings(current => current.cliPaths[type] === path ? current : {
+      ...current, provider: "cli",
+      cliPaths: { ...current.cliPaths, [type]: path },
+      verifiedCliTypes: current.verifiedCliTypes.filter(item => item !== type),
+    });
+  };
   const [codexModels, setCodexModels] = useState<CLIModelOption[]>([]);
   const [mcpStatus, setMCPStatus] = useState<Record<string, string>>({});
   const [ragStatus, setRAGStatus] = useState("");
@@ -3937,6 +3946,16 @@ export default function App() {
                             />
                           </label>
                           <label className="settings-field">
+                            <span>Prior messages sent with each chat request</span>
+                            <input type="number" min={0} step={1} placeholder="Unlimited"
+                              value={chatSettings.chatHistoryLimit ?? ""}
+                              onChange={event => {
+                                const value = event.target.value;
+                                setChatSettings(current => ({ ...current, chatHistoryLimit: value === "" ? null : Math.max(0, Math.floor(Number(value))) }));
+                              }} />
+                            <small>Use 0 to send only the current message.</small>
+                          </label>
+                          <label className="settings-field">
                             <span>Maximum saved chat histories</span>
                             <input
                               type="number"
@@ -3980,7 +3999,7 @@ export default function App() {
                           <strong>Local agent providers</strong>
                           <p>
                             Codex uses its structured App Server protocol.
-                            Antigravity retains its CLI integration. Each
+                            Claude CLI and Antigravity use print mode. Each
                             provider uses your existing local login.
                           </p>
                         </div>
@@ -4001,6 +4020,7 @@ export default function App() {
                               <button
                                 type="button"
                                 key={type}
+                                disabled={cliVerifying}
                                 className={`model-provider-card ${
                                   chatSettings.cliType === type
                                     ? "selected"
@@ -4040,6 +4060,7 @@ export default function App() {
                         <span>Selected CLI</span>
                         <select
                           className="settings-select"
+                          disabled={cliVerifying}
                           value={chatSettings.cliType}
                           onChange={(event) => {
                             setCLIStatus("");
@@ -4061,36 +4082,18 @@ export default function App() {
                         </span>
                         <div className="settings-path-row">
                           <input
+                            disabled={cliVerifying}
                             value={chatSettings.cliPaths[chatSettings.cliType]}
                             placeholder="Auto-detect from PATH"
-                            onChange={(event) => {
-                              const value = event.target.value;
-                              setCLIStatus("");
-                              setChatSettings((current) => ({
-                                ...current,
-                                provider: "cli",
-                                cliPaths: {
-                                  ...current.cliPaths,
-                                  [current.cliType]: value,
-                                },
-                              }));
-                            }}
+                            onChange={(event) => changeCLIPath(chatSettings.cliType, event.target.value)}
                           />
                           <button
                             type="button"
                             className="settings-browse"
+                            disabled={cliVerifying}
                             onClick={async () => {
                               const path = await selectCLIPath();
-                              if (path) {
-                                setChatSettings((current) => ({
-                                  ...current,
-                                  provider: "cli",
-                                  cliPaths: {
-                                    ...current.cliPaths,
-                                    [current.cliType]: path,
-                                  },
-                                }));
-                              }
+                              if (path) changeCLIPath(chatSettings.cliType, path);
                             }}
                           >
                             Browse
@@ -4100,48 +4103,44 @@ export default function App() {
                       <button
                         type="button"
                         className="settings-choice"
+                        disabled={cliVerifying}
                         onClick={async () => {
-                          setCLIStatus("Checking…");
                           const type = chatSettings.cliType;
-                          const result = await verifyCLI(
-                            type,
-                            chatSettings.cliPaths[type],
-                          );
-                          setCLIStatus(
-                            result.success
-                              ? `Verified: ${
-                                result.version || result.path || "OK"
-                              }`
-                              : `Not available: ${
-                                result.error || "Unknown error"
-                              }`,
-                          );
-                          setChatSettings((current) => ({
-                            ...current,
-                            verifiedCliTypes: result.success
-                              ? [
-                                ...new Set([...current.verifiedCliTypes, type]),
-                              ]
-                              : current.verifiedCliTypes.filter((item) =>
-                                item !== type
-                              ),
-                          }));
-                          if (result.success && type === "codex") {
-                            try {
-                              setCodexModels(await listCLIModels(
-                                type,
-                                chatSettings.cliPaths[type],
-                              ));
-                            } catch (caught) {
-                              setCodexModels([]);
-                              setCLIStatus(
-                                `Verified, but model catalog failed: ${
-                                  caught instanceof Error
-                                    ? caught.message
-                                    : String(caught)
-                                }`,
-                              );
+                          const path = chatSettings.cliPaths[type];
+                          setCLIVerifying(true);
+                          setCLIStatus("Checking…");
+                          const markVerified = (verified: boolean) => setChatSettings(current => {
+                            if (current.cliPaths[type] !== path || current.verifiedCliTypes.includes(type) === verified) return current;
+                            return {
+                              ...current,
+                              verifiedCliTypes: verified
+                                ? [...current.verifiedCliTypes, type]
+                                : current.verifiedCliTypes.filter(item => item !== type),
+                            };
+                          });
+                          try {
+                            const result = await verifyCLI(type, path);
+                            markVerified(result.success);
+                            if (!result.success) {
+                              if (result.stage === "protocol") setCLIStatus(tr("settings.agyUpdate"));
+                              else if (result.stage === "login") setCLIStatus(`${tr("settings.agyProbeFailed")} ${result.error || ""}`.trim());
+                              else setCLIStatus(`Not available: ${result.error || "Unknown error"}`);
+                              return;
                             }
+                            setCLIStatus(`Verified: ${result.version || result.path || "OK"}`);
+                            if (type === "codex") {
+                              try {
+                                setCodexModels(await listCLIModels(type, path));
+                              } catch (caught) {
+                                setCodexModels([]);
+                                setCLIStatus(`Verified, but model catalog failed: ${caught instanceof Error ? caught.message : String(caught)}`);
+                              }
+                            }
+                          } catch (caught) {
+                            markVerified(false);
+                            setCLIStatus(caught instanceof Error ? caught.message : String(caught));
+                          } finally {
+                            setCLIVerifying(false);
                           }
                         }}
                       >
@@ -6018,7 +6017,7 @@ export default function App() {
                               }}
                             />
                             <small className="settings-hint">
-                              Markdown, TXT, and PDF are indexed. Gemini
+                              Markdown, HTML, TXT, and PDF are indexed. Gemini
                               Embedding 2 also indexes supported images, audio,
                               and video directly. This filter limits search
                               results.

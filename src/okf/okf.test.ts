@@ -77,8 +77,8 @@ const fakeBuiltinDocs = [
 test("OKF discovers only top-level bundles and uses index titles", async () => {
   await withFakeBackend(async () => {
     assertEquals(await discoverOkfBundles("Knowledge"), [
-      { id: "operations", name: "Operations" },
-      { id: "product", name: "Product Handbook" },
+      { id: "operations", name: "Operations", description: "Operations overview." },
+      { id: "product", name: "Product Handbook", description: "Bundle overview." },
     ]);
   });
 });

@@ -1,9 +1,9 @@
 import {
   getWorkspaceState,
-  readLiveWorkspaceTool,
+  readLiveWorkspaceTool, writeLiveNote,
   searchRAG,
 } from "../../lib/wailsBackend";
-import { fileRefFromBackendPath, type FileRef } from "../../lib/fileRef";
+import { fileRef, fileRefBackendPath, fileRefFromBackendPath, type FileRef } from "../../lib/fileRef";
 import { isEncryptedFile } from "../../lib/hybridEncryption";
 import {
   MAX_DYNAMIC_RAG_RESULTS,
@@ -15,6 +15,7 @@ import type { LiveToolCall } from "./live-tool-definitions";
 
 interface WorkspaceOptions {
   workspace: string;
+  writeAccess?: boolean;
   settings: ChatSettings;
   ragName: string;
   currentFile: () => { path: string; content: string; file?: FileRef } | null;
@@ -38,7 +39,7 @@ export function createLiveWorkspaceRunner({
   workspace,
   settings,
   ragName,
-  currentFile,
+  currentFile, writeAccess,
 }: WorkspaceOptions) {
   return async ({ name, args }: LiveToolCall, signal: AbortSignal) => {
     await checkWorkspace(workspace, signal);
@@ -53,6 +54,21 @@ export function createLiveWorkspaceRunner({
         content: file.content.slice(0, 32_000),
         truncated: file.content.length > 32_000,
       };
+    }
+    if (name === "create_note" || name === "append_to_note") {
+      if (!writeAccess || !["all", "noSearch"].includes(settings.fileToolMode)) throw new Error("Live writing is disabled.");
+      const file = currentFile();
+      const ref = file && (file.file ?? fileRefFromBackendPath(file.path));
+      const active = ref?.scope === "workspace" ? ref.path : "";
+      const requested = args.path === undefined && name === "append_to_note" ? active : args.path;
+      if (typeof requested !== "string" || !requested.trim() || /[:\\]/.test(requested) ||
+        requested.split("/").some(part => !part || part.startsWith("."))) throw new Error("Use a relative Workspace note path.");
+      const path = /\.[^/]+$/.test(requested) ? requested.trim() : requested.trim() + ".md";
+      if (!path || typeof args.content !== "string") throw new Error("A Markdown note and content are required.");
+      const saved = await writeLiveNote(workspace, name, path, args.content, active.toLowerCase() === path.toLowerCase() ? file?.content ?? null : null);
+      window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
+      window.dispatchEvent(new CustomEvent("llm-hub:file-content-changed", { detail: { path: fileRefBackendPath(fileRef("workspace", saved)) } }));
+      return { success: true, path: saved };
     }
     if (name === RAG_SEARCH_TOOL_NAME) {
       const query =

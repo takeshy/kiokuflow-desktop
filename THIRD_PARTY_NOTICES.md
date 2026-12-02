@@ -8,6 +8,12 @@ GemiHub is built with [Wails](https://wails.io/) ([wailsapp/wails](https://githu
 
 License: MIT — Copyright (c) 2018-Present Lea Anthony
 
+## obsidian-llm-hub-common
+
+The Decisions client is adapted from [obsidian-llm-hub-common](https://github.com/takeshy/obsidian-llm-hub-common).
+
+MIT License, Copyright (c) 2025 Takeshi Morita (@takeshy)
+
 ## kepano/obsidian-skills
 
 The documentation for GemiHub's built-in Markdown, Base, and Canvas Agent Skills is adapted from [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills).

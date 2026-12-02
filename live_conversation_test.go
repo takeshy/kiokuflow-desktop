@@ -48,3 +48,34 @@ func TestLiveWorkspaceToolsAreReadOnlyAndScoped(t *testing.T) {
 		t.Fatalf("search followed a symlink outside Workspace: %v, %v", result, err)
 	}
 }
+
+func TestLiveWriteCreatesOrAppendsVisibleMarkdownInSameWorkspace(t *testing.T) {
+	workspace := canonicalTestPath(t, t.TempDir())
+	app := NewApp()
+	app.workspaceState = testWorkspaceState(t, workspace)
+	path, err := app.WriteLiveNote(workspace, "create_note", "notes/one", "first", nil)
+	if err != nil || path != "notes/one.md" {
+		t.Fatalf("create: %s %v", path, err)
+	}
+	dirty := "unsaved"
+	for _, args := range []struct {
+		base, op, path string
+		editor         *string
+	}{
+		{workspace, "create_note", path, nil}, {workspace, "append_to_note", path, &dirty},
+		{workspace, "append_to_note", "missing.md", nil}, {workspace, "create_note", "../outside.md", nil},
+		{workspace, "create_note", ".llm-hub/state/note.md", nil}, {workspace, "create_note", "notes/config.js", nil},
+		{"wrong workspace", "append_to_note", path, nil},
+	} {
+		if _, err := app.WriteLiveNote(args.base, args.op, args.path, "bad", args.editor); err == nil {
+			t.Fatalf("unexpected write: %#v", args)
+		}
+	}
+	if _, err = app.WriteLiveNote(workspace, "append_to_note", path, "second", nil); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(filepath.Join(workspace, path))
+	if err != nil || string(content) != "first\nsecond" {
+		t.Fatalf("content=%q err=%v", content, err)
+	}
+}

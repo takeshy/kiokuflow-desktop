@@ -52,6 +52,17 @@ export function JevSettingsPanel({ settings, onChange }: {
         Choose OFF, Jev or Gemini separately for each index. Jev or OpenRouter API usage charges apply.
       </small></div></header>
       <>
+        <label className="settings-field"><span>Decision model for workflows and chat routing</span>
+          <select value={settings.decisionModel} onChange={event => onChange({ ...settings,
+            decisionModel: event.target.value === "jev" ? "jev" : "gemini-decision-1" })}>
+            <option value="jev">Jev</option><option value="gemini-decision-1">Gemini Decisions</option>
+          </select>
+        </label>
+        <label className="settings-check"><input type="checkbox" checked={settings.chatRoutingEnabled}
+          onChange={event => onChange({ ...settings, chatRoutingEnabled: event.target.checked })} />
+          Use Decisions to add relevant skills, knowledge bundles and MCP servers per message
+        </label>
+        <small>When enabled, the decision provider receives recent message text, attachment names and the capability descriptions.</small>
         <label className="settings-check jev-child-setting">
           <input type="checkbox" checked={router} disabled={busy} onChange={event => setRouter(event.target.checked)} />
           Use the configured OpenRouter key

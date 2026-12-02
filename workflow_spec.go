@@ -7,6 +7,7 @@ import (
 )
 
 var workflowNodeDocumentation = map[string]string{
+	"decision": "decision: input, model (jev or gemini-decision-1), optional saveTo. For boolean, noul (0..1) or score, set prompt, trueNext and optional falseNext. Score needs ordered criteria. Numeric threshold defaults to midpoint. For choice, set criteria and branches mapping each choice to a node ID or end. For batch, set questions (named type, instructions and optional criteria), saveTo and next.",
 	"variable": "variable: name is required; value is optional. Omit value to preserve caller input.", "set": "set: name and value are required. Supports one arithmetic operation; _clipboard copies the result.",
 	"if": "if: condition and trueNext are required; falseNext is optional.", "while": "while: condition and trueNext are required; falseNext is the loop exit. Only while nodes may be back-reference targets.",
 	"command": "command: prompt; optional model, ragSetting, vaultTools, mcpServers, enableThinking, attachments, saveTo, saveImageTo.", "http": "http: url; optional method, contentType, responseType, headers, body, saveTo, saveStatus, throwOnError. Supports FileExplorerData binary/form-data.",

@@ -33,7 +33,7 @@ export const localLLMFrameworks: Record<
   vllm: { label: "vLLM", endpoint: "http://127.0.0.1:8000/v1" },
   opencode: { label: "OpenCode (Local)", endpoint: "http://127.0.0.1:4096" },
 };
-export type CLIType = "codex" | "antigravity";
+export type CLIType = "codex" | "antigravity" | "claude";
 export type FileToolMode = "all" | "noSearch" | "readOnly" | "none";
 export type CodexReasoningEffort =
   | "minimal"
@@ -99,6 +99,7 @@ export interface ModelProviderProfile extends APIProviderProfile {
   name: string;
   provider: Exclude<ChatProvider, "cli" | "vertex">;
   enabledModels: string[];
+  manualModels?: string[];
   availableModels: string[];
   /** Available for RAG without individual enable checkboxes. */
   embeddingModels?: string[];
@@ -347,6 +348,9 @@ export interface ChatSettings {
   jevApiKey: string;
   jevUseOpenRouter: boolean;
   okfRoot: string;
+  decisionModel: "jev" | "gemini-decision-1";
+  chatRoutingEnabled: boolean;
+  chatHistoryLimit: number | null;
   maxSavedChatHistories: number;
   manualChatSaveFolder: string;
   discord: DiscordIntegrationSettings;
@@ -491,8 +495,8 @@ export const defaultChatSettings: ChatSettings = {
   enableFileTools: true,
   fileToolMode: "all",
   cliType: "codex",
-  cliPaths: { codex: "", antigravity: "" },
-  cliModels: { codex: "", antigravity: "" },
+  cliPaths: { codex: "", antigravity: "", claude: "" },
+  cliModels: { codex: "", antigravity: "", claude: "" },
   codexReasoningEffort: "low",
   openAIReasoningEffort: "default",
   geminiReasoningEffort: "default",
@@ -511,6 +515,9 @@ export const defaultChatSettings: ChatSettings = {
   jevApiKey: "",
   jevUseOpenRouter: false,
   okfRoot: "Knowledge",
+  decisionModel: "jev",
+  chatRoutingEnabled: false,
+  chatHistoryLimit: null,
   maxSavedChatHistories: 100,
   manualChatSaveFolder: "",
   kakeratta: defaultKakerattaSettings(),
@@ -731,6 +738,7 @@ export function updateModelProfile(
     .some(key => changes[key] !== undefined && changes[key] !== current[key]);
   const updated = { ...current, ...changes };
   if (destinationChanged) {
+    delete updated.manualModels;
     updated.apiKey = changes.apiKey ?? "";
     updated.password = changes.password ?? "";
   }
@@ -997,8 +1005,8 @@ export function loadChatSettings(
           ...(item.enabledModels || []).filter(isEmbeddingModel),
         ])];
         const isChatModel = (model: string) => !isEmbeddingModel(model) && !embeddingModels.includes(model);
-        const enabledModels = [...new Set((item.enabledModels || []).map(model => migrateOldDefaultModel(item.provider, model)))].filter(isChatModel);
-        const model = item.model ? migrateOldDefaultModel(item.provider, item.model) : "";
+        const enabledModels = [...new Set((item.enabledModels || []).map(model => item.manualModels?.includes(model) ? model : migrateOldDefaultModel(item.provider, model)))].filter(isChatModel);
+        const model = item.manualModels?.includes(item.model) ? item.model : item.model ? migrateOldDefaultModel(item.provider, item.model) : "";
         return {
           ...newModelProfile(item.provider, item.local, compatible),
           ...item,
@@ -1046,7 +1054,7 @@ export function loadChatSettings(
       provider,
       model: isEmbeddingModel(parsed.model ?? "") || migratedProfiles.find(profile => profile.id === selectedModelProfileId)?.embeddingModels?.includes(parsed.model ?? "")
         ? migratedProfiles.find(profile => profile.id === selectedModelProfileId)?.model || ""
-        : migrateOldDefaultModel(provider, parsed.model),
+        : parsed.model && migratedProfiles.find(profile => profile.id === selectedModelProfileId)?.manualModels?.includes(parsed.model) ? parsed.model : migrateOldDefaultModel(provider, parsed.model),
       providerProfiles:
         parsed.providerProfiles && typeof parsed.providerProfiles === "object"
           ? parsed.providerProfiles
@@ -1055,7 +1063,7 @@ export function loadChatSettings(
       selectedModelProfileId,
       verifiedCliTypes: Array.isArray(parsed.verifiedCliTypes)
         ? parsed.verifiedCliTypes.filter((type): type is CLIType =>
-          type === "codex" || type === "antigravity"
+          type === "codex" || type === "antigravity" || type === "claude"
         )
         : [],
       fileToolMode: parsed.fileToolMode ??
@@ -1229,6 +1237,7 @@ export async function unlockChatSettings(): Promise<ChatSettings> {
 export const cliNames: Record<CLIType, string> = {
   codex: "Codex App Server",
   antigravity: "Antigravity",
+  claude: "Claude CLI",
 };
 
 export interface ConfiguredModelOption {
@@ -1274,10 +1283,10 @@ export function configuredModelOptions(
 }
 
 export function enabledProfileModels(profile: ModelProviderProfile): string[] {
-  if (!profile.local && profile.modelsVerified !== true) return [];
+  const manual = profile.manualModels ?? [];
   return [...new Set(profile.enabledModels)].filter(model => model &&
     !isProfileEmbeddingModel(profile, model) &&
-    (profile.local || profile.availableModels.includes(model)));
+    (manual.includes(model) || profile.local || (profile.modelsVerified === true && profile.availableModels.includes(model))));
 }
 
 export function activeChatModelOptions(settings: ChatSettings): ConfiguredModelOption[] {
@@ -1340,4 +1349,26 @@ export function settingsForModel(
   const option = options.find(option => option.profileId === settings.selectedModelProfileId) ?? options[0];
   if (!option) throw new Error("Select a verified, enabled model for this provider.");
   return selectConfiguredModel(settings, option.key);
+}
+
+// Codex and Antigravity keep their own transcripts, so a chat can resume them
+// instead of replaying its history. A history limit or per-turn routing needs
+// the replayed history, so those turns always start over.
+export function usesNativeCliSession(
+  settings: Pick<ChatSettings, "provider" | "cliType" | "chatHistoryLimit" | "chatRoutingEnabled">,
+): boolean {
+  return settings.provider === "cli" &&
+    (settings.cliType === "codex" || settings.cliType === "antigravity") &&
+    settings.chatHistoryLimit == null && !settings.chatRoutingEnabled;
+}
+
+// Only the CLI that answered a turn holds it in its transcript. Every other
+// stored transcript now lacks that turn, so it is dropped and the next send to
+// that CLI replays the full history instead of resuming.
+export function cliSessionIdsAfterTurn(
+  nativeSession: boolean,
+  cliType: CLIType,
+  sessionId: string | undefined,
+): Partial<Record<CLIType, string>> {
+  return nativeSession && sessionId ? { [cliType]: sessionId } : {};
 }

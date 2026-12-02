@@ -3,8 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseCodexModelsCatalog(t *testing.T) {
@@ -152,5 +157,188 @@ func TestCodexReasoningEffortDefaultsAndValidates(t *testing.T) {
 	}
 	if got := codexReasoningEffort("invalid"); got != "low" {
 		t.Fatalf("invalid effort became %q", got)
+	}
+}
+
+// Notices printed between frames are skipped.
+func TestClaudePrintReadsResultAndThinking(t *testing.T) {
+	input := bytes.NewBufferString(`{"type":"system","subtype":"init"}
+A new version of Claude Code is available.
+{"type":"stream_event","event":{"delta":{"type":"thinking_delta","thinking":"a thought"}}}
+{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"OK"}}}
+{"type":"result","result":"OK","is_error":false}
+`)
+	result, err := NewApp().readClaudePrint(ChatRequest{}, input)
+	if err != nil || result.Thinking != "a thought" || result.Content != "OK" {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+}
+
+func TestClaudePrintChatUsesStdinForAttachmentsAndPrivateSystemFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test CLI uses a POSIX shell")
+	}
+	workspace := canonicalTestPath(t, t.TempDir())
+	binary := filepath.Join(workspace, "mock-claude")
+	const script = `#!/bin/sh
+set -eu
+printf '%s\n' "$@" > args
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --system-prompt-file ]; then
+    cat "$2" > system-copy
+    printf '%s' "$2" > system-path
+    break
+  fi
+  shift
+done
+cat > turn.json
+printf '%s\n' '{"type":"result","result":"reply"}'
+`
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp()
+	app.workspaceState = testWorkspaceState(t, workspace)
+	result, err := app.Chat(ChatRequest{Provider: "cli", CLIType: "claude", CLIPath: binary, SystemPrompt: "system instructions",
+		Messages: []ChatMessage{{Role: "user", Content: "inspect", Attachments: []ChatAttachment{{Name: "note.pdf", MimeType: "application/pdf", Data: "YQ=="}}}}})
+	if err != nil || result.Content != "reply" {
+		t.Fatalf("result=%#v err=%v", result, err)
+	}
+	read := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(workspace, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if args := read("args"); !strings.Contains(args, "--settings\n"+`{"permissions":{"allow":["Read(./**)"],"blockReadsOutsideWorkingDirectories":true}}`) || !strings.Contains(args, "--tools\n\n") || !strings.Contains(args, "--no-session-persistence") || !strings.Contains(args, "--permission-mode\ndontAsk") || strings.Contains(args, "system instructions") {
+		t.Fatal("unexpected Claude print arguments")
+	}
+	if read("system-copy") != "system instructions" || !strings.Contains(read("turn.json"), `"media_type":"application/pdf"`) {
+		t.Fatal("lost system prompt or attachment")
+	}
+	if _, err := os.Stat(read("system-path")); !os.IsNotExist(err) {
+		t.Fatal("temporary prompt was retained")
+	}
+}
+
+func TestClaudePrintReconcilesSnapshotsAroundToolUse(t *testing.T) {
+	const frames = `{"type":"stream_event","event":{"type":"message_start","message":{"id":"a"}}}
+{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"I'll "}}}
+{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use"}}}
+{"type":"assistant","message":{"id":"a","content":[{"type":"text","text":"I'll search."},{"type":"tool_use"}]}}
+{"type":"user","message":{"content":"tool result"}}
+{"type":"stream_event","event":{"type":"message_start","message":{"id":"b"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"The"}}}
+{"type":"stream_event","event":{"type":"message_start","message":{"id":"c"}}}
+{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"There"}}}
+{"type":"assistant","message":{"id":"c","content":[{"type":"text","text":"There"},{"type":"text","text":" are three."}]}}
+`
+	for _, final := range []string{"", "There are three.", " are three."} {
+		result, err := NewApp().readClaudePrint(ChatRequest{}, strings.NewReader(frames+`{"type":"result","result":"`+final+`"}`))
+		if err != nil || result.Content != "I'll search.\n\nThe\n\nThere are three." {
+			t.Fatalf("final=%q result=%#v err=%v", final, result, err)
+		}
+	}
+}
+
+func TestClaudePrintHistoricalAttachmentBudget(t *testing.T) {
+	note := "日本語"
+	input := []ChatMessage{
+		{Role: "user", Content: "old", Attachments: []ChatAttachment{{Name: "old.pdf", MimeType: "application/pdf", Data: "QUJD"}}},
+		{Role: "user", Content: "recent", Attachments: []ChatAttachment{
+			{Name: "note.md", MimeType: "text/plain", Text: &note},
+			{Name: "recent.pdf", MimeType: "application/pdf", Data: "UEZG"},
+			{Name: "voice", MimeType: "audio/wav", Data: "AAAA"},
+		}},
+		{Role: "user", Content: "now", Attachments: []ChatAttachment{
+			{Name: "now.png", MimeType: "image/png", Data: "aW1hZ2U="},
+			{Name: "now.txt", MimeType: "text/plain", Data: "44GC"},
+		}},
+	}
+	blocks := claudePrintContent(input, 16)
+	var labels []string
+	for _, block := range blocks {
+		if block["type"] == "text" {
+			labels = append(labels, block["text"].(string))
+		} else {
+			labels = append(labels, block["source"].(map[string]any)["data"].(string))
+		}
+	}
+	want := []string{"user: old", "Earlier attachment omitted (size limit): old.pdf (application/pdf)",
+		"user: recent", "--- BEGIN FILE: note.md ---\n日本語\n--- END FILE: note.md ---", "recent.pdf", "UEZG",
+		"Attachment unavailable: voice (audio/wav)", "user: now", "now.png", "aW1hZ2U=",
+		"--- BEGIN FILE: now.txt ---\nあ\n--- END FILE: now.txt ---"}
+	if !reflect.DeepEqual(labels, want) {
+		t.Fatalf("blocks = %#v", labels)
+	}
+	if got := claudePrintContent(input, 15)[4]["text"]; got != "Earlier attachment omitted (size limit): note.md (text/plain)" {
+		t.Fatalf("UTF-8 base64 budget: %q", got)
+	}
+}
+
+func TestClaudePrintStopRemovesPrompt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("test CLI uses a POSIX shell")
+	}
+	workspace := canonicalTestPath(t, t.TempDir())
+	binary := filepath.Join(workspace, "mock-claude")
+	const script = `#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --system-prompt-file ]; then
+    printf '%s' "$2" > system-path
+    break
+  fi
+  shift
+done
+exec sleep 30
+`
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	app := NewApp()
+	app.workspaceState = testWorkspaceState(t, workspace)
+	done := make(chan error, 1)
+	go func() {
+		_, err := app.Chat(ChatRequest{Provider: "cli", CLIType: "claude", CLIPath: binary, SystemPrompt: "private"})
+		done <- err
+	}()
+	defer app.StopCLI()
+	deadline := time.Now().Add(5 * time.Second)
+	var path string
+	for time.Now().Before(deadline) {
+		data, _ := os.ReadFile(filepath.Join(workspace, "system-path"))
+		path = string(data)
+		if path != "" {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("CLI exited before stop: %v", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if path == "" {
+		t.Fatal("CLI did not start")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	if !app.StopCLI() {
+		t.Fatal("CLI not stopped")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("prompt survived stop: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("stopped chat reported success")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("chat did not return after stop")
 	}
 }

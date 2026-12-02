@@ -1,0 +1,66 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { defaultChatSettings } from "../llm/settings";
+import { chooseChatAdditions } from "../llm/chatRouting";
+import { parseWorkflowFile } from "./parser";
+import { executeWorkflow } from "./executor";
+
+const settings = { ...defaultChatSettings, jevApiKey: "test-key", chatRoutingEnabled: true };
+afterEach(() => vi.unstubAllGlobals());
+
+function mockDecisions(answers: Record<string, unknown>) {
+  const call = vi.fn(async () => ({ status: 200, headers: {}, body: JSON.stringify({ answers }) }));
+  vi.stubGlobal("window", { go: { main: { App: { ExternalHTTPRequest: call } } } });
+  return call;
+}
+
+test.each([
+  [{ prompt: "Classify", decisionType: "choice", criteria: { later: "Later", now: "Immediate" }, branches: { now: "yes", later: "no" } },
+    { decision: { type: "choice", choice: "now" } }, "now", "yes"],
+  [{ prompt: "Relevant?", decisionType: "score", criteria: ["No", "Some", "Yes"], threshold: 1, trueNext: "yes", falseNext: "no" },
+    { decision: { type: "score", score: 0.5 } }, 0.5, "no"],
+  [{ prompt: "Relevant?", trueNext: "yes", falseNext: "no" }, { decision: { type: "choice", choice: "true" } }, "true", "yes"],
+  [{ decisionType: "batch", questions: { probability: { type: "noul", instructions: "Estimate relevance" } }, next: "yes" },
+    { probability: { type: "noul", noul: 0.7 } }, '{"probability":0.7}', "yes"],
+] as const)("executes a typed decision and follows its route", async (definition, answers, expected, route) => {
+  const call = mockDecisions(answers);
+  const nodes = [
+    { id: "judge", type: "decision", input: "document", saveTo: "answer", ...definition },
+    { id: "yes", type: "set", name: "route", value: "yes", next: "end" },
+    { id: "no", type: "set", name: "route", value: "no", next: "end" },
+  ];
+  const workflow = parseWorkflowFile(JSON.stringify({ nodes }), "classify.workflow.yaml");
+  const run = await executeWorkflow(workflow, "classify.workflow.yaml", { chatSettings: settings });
+  expect(run.status, run.error).toBe("completed");
+  expect(run.variables).toMatchObject({ answer: expected, route });
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(call).toHaveBeenCalledWith(expect.objectContaining({ url: "https://api.typesafe.ai/v1/systemone", body: expect.stringContaining('"state":"document"') }));
+});
+
+test("routing sends only visible context and adds only positively selected candidates", async () => {
+  const call = mockDecisions({ candidate_0: { type: "choice", choice: "true" }, candidate_1: { type: "choice", choice: "false" } });
+  const candidates = [{ kind: "skill", id: "notes", name: "Notes", description: "Organize notes" },
+    { kind: "server", id: "other", name: "Other", description: "Weather" }] as const;
+  const message = { role: "user" as const, content: "Organize this", promptText: "hidden file contents",
+    attachedFiles: [{ type: "text" as const, name: "file.md", path: "path/file.md", content: "private contents" }] };
+  const signal = new AbortController().signal;
+  expect(await chooseChatAdditions({ ...settings, chatRoutingEnabled: false }, [...candidates], [message], signal)).toEqual([]);
+  expect(call).not.toHaveBeenCalled();
+  expect(await chooseChatAdditions(settings, [...candidates], [message], signal)).toEqual([candidates[0]]);
+  const request = JSON.stringify(call.mock.calls);
+  expect(request).toContain("file.md");
+  expect(request).not.toMatch(/hidden file contents|private contents|path\/file/);
+});
+
+test.each([
+  [{ decisionType: "batch" }, "Batch decisions require questions."],
+  [{ decisionType: "batch", questions: "{not json" }, "Decision questions must be valid JSON"],
+  [{ decisionType: "score", criteria: "[oops", trueNext: "end", falseNext: "end" }, "Decision criteria must be valid JSON"],
+] as const)("reports a missing or invalid decision definition by name", async (definition, message) => {
+  const call = mockDecisions({});
+  const nodes = [{ id: "judge", type: "decision", input: "document", saveTo: "answer", next: "end", ...definition }];
+  const workflow = parseWorkflowFile(JSON.stringify({ nodes }), "classify.workflow.yaml");
+  const run = await executeWorkflow(workflow, "classify.workflow.yaml", { chatSettings: settings });
+  expect(run.status).toBe("error");
+  expect(run.error).toContain(message);
+  expect(call).not.toHaveBeenCalled();
+});

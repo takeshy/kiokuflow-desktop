@@ -217,12 +217,16 @@ export interface ChatMessage {
   elapsedMs?: number;
   attachments?: ChatAttachment[];
   attachedFiles?: ChatAttachedFile[];
+  /** Resolved slash commands and file mentions, before attaching file snapshots. */
+  promptText?: string;
   generatedImages?: GeneratedImage[];
   failedWorkflowPath?: string;
   mcpApps?: McpAppInfo[];
 }
 
 export interface ChatAttachedFile {
+  content?: string;
+  rag?: boolean;
   path: string;
   name: string;
   type: "image" | "pdf" | "text" | "audio" | "video" | "file";
@@ -259,6 +263,7 @@ export interface McpAppInfo {
 }
 
 export interface ChatAttachment {
+  text?: string;
   name: string;
   mimeType: string;
   data: string;
@@ -289,7 +294,7 @@ export interface ChatRequest {
   messages: ChatMessage[];
   enableFileTools: boolean;
   fileToolMode: "all" | "noSearch" | "readOnly" | "none";
-  cliType: "codex" | "antigravity";
+  cliType: "codex" | "antigravity" | "claude";
   cliPath: string;
   cliSessionId: string;
   codexReasoningEffort?:
@@ -354,6 +359,7 @@ export interface ChatStreamEvent {
 }
 
 export interface CLIVerifyResult {
+  stage?: "protocol" | "login";
   success: boolean;
   path?: string;
   version?: string;
@@ -516,6 +522,7 @@ interface WailsAppApi {
     path: string,
   ) => Promise<DirectoryFileEntry[]>;
   ReadWorkspaceFile: (path: string) => Promise<LocalFileResult>;
+  WriteLiveNote: (workspace: string, name: string, path: string, content: string, editorContent: string | null) => Promise<string>;
   ReadLiveWorkspaceTool: (workspace: string, name: string, argumentsJSON: string) => Promise<unknown>;
   WriteWorkspaceFile: (path: string, content: string) => Promise<void>;
   WriteWorkspaceBinaryFile: (
@@ -924,6 +931,12 @@ export async function readWorkspaceFile(
 ): Promise<LocalFileResult | null> {
   if (!path) return null;
   return await appApi()?.ReadWorkspaceFile(path) ?? null;
+}
+
+export async function writeLiveNote(workspace: string, name: string, path: string, content: string, editorContent: string | null) {
+  const api = appApi();
+  if (!api) throw new Error("Live note writing requires the desktop app.");
+  return api.WriteLiveNote(workspace, name, path, content, editorContent);
 }
 
 export async function readLiveWorkspaceTool(

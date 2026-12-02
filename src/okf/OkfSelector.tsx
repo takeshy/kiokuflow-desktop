@@ -10,6 +10,7 @@ export function OkfSelector({ bundles, activeIds, disabled, onToggle, onRefresh 
   onRefresh: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -30,12 +31,13 @@ export function OkfSelector({ bundles, activeIds, disabled, onToggle, onRefresh 
         </span>
       ))}
       <button type="button" className="add" disabled={disabled} title="OKF knowledge bundles" onClick={() => {
-        if (!open) onRefresh();
+        if (!open) { setQuery(""); onRefresh(); }
         setOpen((value) => !value);
       }}><Plus size={12} /></button>
       {open && <div className="chat-okf-menu">
-        <header><strong>OKF knowledge bundles</strong><small>{bundles.length} found</small></header>
-        {bundles.map((bundle) => <label key={bundle.id}>
+        <header><strong>OKF knowledge bundles</strong><button type="button" aria-label="Close" onClick={() => setOpen(false)}><X size={12} /></button></header>
+        <input type="search" autoFocus value={query} aria-label="Filter knowledge bundles" placeholder="Filter knowledge bundles" onChange={event => setQuery(event.target.value)} />
+        {bundles.filter(bundle => (bundle.name + " " + bundle.id).toLowerCase().includes(query.trim().toLowerCase())).map((bundle) => <label key={bundle.id}>
           <input type="checkbox" checked={activeIds.includes(bundle.id)} disabled={disabled} onChange={() => onToggle(bundle.id)} />
           <span><strong>{bundle.name}</strong><small>{bundle.builtin ? "built-in" : bundle.id || "(root)"}</small></span>
         </label>)}

@@ -40,7 +40,7 @@ export function geminiLiveSetup(options: LiveOptions) {
     model: `models/${options.model}`,
     generationConfig: {
       responseModalities: ["AUDIO"],
-      ...(extended ? { thinkingConfig: { thinkingLevel: "LOW" } } : {}),
+      ...(extended ? { thinkingConfig: { thinkingLevel: options.thinkingLevel ?? "LOW" } } : {}),
       speechConfig: {
         voiceConfig: { prebuiltVoiceConfig: { voiceName: options.voice } },
       },

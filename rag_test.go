@@ -467,3 +467,10 @@ func TestReadWorkflowPDFPages(t *testing.T) {
 		}
 	}
 }
+
+func TestRAGIndexesVisibleHTML(t *testing.T) {
+	got := ragHTMLText([]byte(`<html><head><title>Hidden</title></head><body><p>One &amp; <b>two</b></p><script>hidden()</script><style>.hidden{}</style><p>Three</p></body></html>`))
+	if strings.Join(strings.Fields(got), " ") != "One & two Three" {
+		t.Fatalf("HTML text = %q", got)
+	}
+}

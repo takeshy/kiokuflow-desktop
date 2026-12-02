@@ -19,13 +19,15 @@ Skillは「作業のしかた」をAIへ教えるのに向きます。製品仕�
 
 # built-in skillsと自動切り替え
 
-built-in skillsはmarkdown、json-canvas、base、dashboardの4種類のみで、既定でactiveなのはmarkdownだけです。`.canvas`、`.base`、`.dashboard`のファイルを開いている間は、対応するbuilt-in skillがそのsessionの選択へ自動的に追加されます。別ファイルへ切り替えると追加分は外れ、ユーザーが選んだskillだけに戻ります。
+built-in skillsはmarkdown、json-canvas、base、dashboard、skill-creatorで、既定でactiveなのはmarkdownだけです。`.canvas`、`.base`、`.dashboard`のファイルを開いている間は、対応するbuilt-in skillがそのsessionの選択へ自動的に追加されます。別ファイルへ切り替えると追加分は外れ、ユーザーが選んだskillだけに戻ります。
 
 空のChatに表示される **Build Dashboards with AI** は、dashboard built-in skillを有効にし、目的と必要なwidgetをAIに相談する下書きを入力するshortcutです。押しただけでは送信やfile作成は行われません。
 
 # 名前衝突とMCP scope
 
 Slash commandとSkillのフォルダ名が一致する場合、送信時はSkillが優先して解決されます。同名のSlash commandを作っても呼び出されないため、Skillとは異なる名前を付けてください。Slash commandの設定では実行時に自動で有効化するSkillを複数選択でき、現在のactive skillへ追加されます。またSlash commandは`enabledMcpServers`を指定でき、指定した場合はそのコマンド実行中だけAIが使えるMCP serverを列挙した名前に絞れます（未指定なら通常のMCP設定に従います）。
+
+スキルと MCP は同じ検索メニューで選べます。スキル内の追加指示は SKILL.md の frontmatter に `systemPrompt: SYSTEM.md` と指定します。
 
 # 関連機能
 

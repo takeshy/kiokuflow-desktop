@@ -16,7 +16,7 @@ export function workflowToMermaid(workflow: Workflow): string {
   const lines = ["flowchart TD"];
   for (const node of workflow.nodes.values()) {
     const id = safeId(node.id), text = escapeLabel(label(node));
-    if (node.type === "if" || node.type === "while") lines.push(`  ${id}{"${text}"}`);
+    if (node.type === "if" || node.type === "while" || (node.type === "decision" && node.properties.decisionType !== "batch")) lines.push(`  ${id}{"${text}"}`);
     else if (node.type === "command") lines.push(`  ${id}[["${text}"]]`);
     else if (node.type === "variable" || node.type === "set") lines.push(`  ${id}[/"${text}"/]`);
     else lines.push(`  ${id}["${text}"]`);
@@ -25,7 +25,13 @@ export function workflowToMermaid(workflow: Workflow): string {
   for (const node of workflow.nodes.values()) {
     const edges = workflow.edges.filter((edge) => edge.from === node.id);
     if (!edges.length) { lines.push(`  ${safeId(node.id)} --> FINISH`); terminal = true; continue; }
-    for (const edge of edges) lines.push(`  ${safeId(edge.from)} -->${edge.label ? `|${edge.label === "true" ? "Yes" : "No"}|` : ""} ${safeId(edge.to)}`);
+    for (const edge of edges) {
+      const choice = node.type === "decision" && node.properties.decisionType === "choice";
+      const caption = choice ? escapeLabel(edge.label ?? "").replaceAll("|", " ") : edge.label === "true" ? "Yes" : "No";
+      const target = edge.to === "end" ? "FINISH" : safeId(edge.to);
+      if (target === "FINISH") terminal = true;
+      lines.push(`  ${safeId(edge.from)} -->${edge.label ? (choice ? `|"${caption}"|` : `|${caption}|`) : ""} ${target}`);
+    }
   }
   if (terminal) lines.push("  FINISH([\"END\"])");
   return lines.join("\n");

@@ -48,7 +48,7 @@ executable with no runtime dependency; the current Windows amd64 build is under
 Files remain ordinary local files. Reading, editing, memos, Dashboards, Canvas,
 Base, Kanban, history, and Trash work without AI. When needed, the same
 Workspace can connect to OpenAI, Gemini, Vertex AI, Anthropic, Codex,
-Antigravity CLI, or a local LLM.
+Claude CLI, Antigravity CLI, or a local LLM.
 
 **No single model is the product.** Whichever provider is configured—a hosted
 API, a coding CLI already installed on the machine, or a model running
@@ -64,7 +64,7 @@ Agent Skills, OKF bundles, and Plugins.
 - **Use it as your default Markdown app.** Associate `.md` files with kiokuflow-desktop,
   open them quickly from Explorer or Finder, and switch between Preview,
   WYSIWYG, and Raw editing. **Copy all** copies the current Markdown, including frontmatter and unsaved edits.
-- **Find notes by meaning.** Build a local RAG index over Markdown, text, PDF,
+- **Find notes by meaning.** Build a local RAG index over Markdown, HTML, text, PDF,
   and supported media instead of relying on filenames or remembering where a
   note was written.
 - **Let AI clean up the rough work.** Ask Chat to rewrite, summarize, classify,
@@ -166,18 +166,30 @@ that automatic reopening.
 References: [Gemini API](https://ai.google.dev/gemini-api/docs/generate-content/transcribe),
 [Vertex AI](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-5-transcribe).
 
+## Chat context and skills
+
+Paste an image into the composer to attach it. Subsequent messages can refer to the original attachment. Use the fork button beside a user message to edit and resend it with its attachments in a new conversation. The original conversation stays in history. In AI settings, **Prior messages sent with each chat request** controls replay. Leave it blank for unlimited history or enter `0` to send only the current message.
+
+Choose skills and MCP servers in the same searchable menu. The built-in `/skill-creator` helps write reusable Workspace skills. A skill can name a relative file such as `systemPrompt: SYSTEM.md` in its frontmatter. Active skills' prompt files and the local date and time are added to each chat request.
+
+In AI settings, a provider's **Manual chat model ID** field accepts an exact API model ID. To use Claude Code, verify **Claude CLI** under CLI providers and select it in Chat. Claude receives text files, images and PDFs through print mode. The current turn includes all supported attachments. Earlier attachments share a 16 MiB base64 budget, newest first. When file tools are enabled, Claude can read files in the active Workspace. Additional working directories follow your Claude Code permission settings.
+
+Antigravity chat requires an `agy` version with `--input-format stream-json`. **Verify CLI** checks protocol support and sends a short test message. If prompted to update, run `agy update` and verify again. When the chat history limit is unset and chat routing is off, a chat resumes Antigravity's own conversation and sends only the new message with the current instructions; otherwise each turn sends the selected chat history. Answering a turn with another provider, or a failed resumed turn, makes the next Antigravity turn start a new conversation from the full history. Earlier attachments use the same 16 MiB budget. If Google Search was enabled for a Gemini or Vertex AI turn, the earlier conversation is not sent, because Antigravity keeps its own transcripts. Text files travel inline. Other attachments are available to the CLI in a private temporary directory for that request. Which formats it can read depends on the CLI and model.
+
+Jev or Gemini Decisions can optionally add relevant skills, knowledge bundles and enabled MCP servers for individual messages. Routing is off by default. The workflow `decision` node supports boolean branches, numeric thresholds (`score` or `noul`), named choices and a batch of questions saved as JSON.
+
 ## Live voice conversation
 
-Select **Live voice conversation** in the Chat header, then choose Gemini or
+Select **Live voice conversation** in the Chat header to open it in the sidebar, then choose Gemini or
 OpenAI, a model, and a voice. It uses the provider's API key from AI settings
 and the microphone selected in Voice input settings. You can mute the mic or
 speak during a reply to interrupt it. Ending the call appends the transcript
 to the current chat, where the usual history settings apply.
 
 The call can use recent chat messages as context. Read-only Workspace access and
-the RAG index can be enabled independently. Gemini calls also offer **Web search
+RAG search and Markdown note creation/appending can be enabled independently. Writing is available when Workspace tools permit edits. Gemini Extended Thinking offers LOW, MEDIUM and HIGH levels. The speaker selector appears when the WebView exposes output devices. Gemini calls also offer **Web search
 (Google)**. Search suggestions and the transcript for a search-enabled call
-are shown in the Live dialog and are not saved to chat history.
+are shown in the Live sidebar and are not saved to chat history.
 
 ## Screenshots
 

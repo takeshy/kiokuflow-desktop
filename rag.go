@@ -20,6 +20,7 @@ import (
 	"time"
 
 	pdfsplit "github.com/takeshy/minipdfsplit"
+	"golang.org/x/net/html"
 )
 
 const (
@@ -347,6 +348,7 @@ func (a *App) SyncRAG(request RAGSyncRequest) (*RAGSyncResult, error) {
 		}
 		chunks := chunkRAGText(file.content, setting.ChunkSize, setting.ChunkOverlap)
 		if len(chunks) == 0 {
+			newChecksums[file.path] = file.checksum
 			continue
 		}
 		embeddings, embedErr := generateRAGEmbeddings(chunks, setting, 0)
@@ -742,7 +744,7 @@ func (a *App) ragFiles(setting RAGSetting) ([]ragFile, error) {
 		extension := strings.ToLower(strings.TrimPrefix(filepath.Ext(entry.Name()), "."))
 		geminiMultimodal := (setting.EmbeddingProvider == "gemini" || setting.EmbeddingProvider == "vertex") && strings.Contains(strings.ToLower(setting.EmbeddingModel), "gemini-embedding-2")
 		mimeTypes := map[string]string{"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "pdf": "application/pdf", "mp3": "audio/mpeg", "wav": "audio/wav", "mp4": "video/mp4", "mpeg": "video/mpeg"}
-		if extension != "md" && extension != "txt" && extension != "pdf" && !(geminiMultimodal && mimeTypes[extension] != "") {
+		if extension != "md" && extension != "html" && extension != "htm" && extension != "txt" && extension != "pdf" && !(geminiMultimodal && mimeTypes[extension] != "") {
 			return nil
 		}
 		relative, _ := filepath.Rel(base, path)
@@ -769,12 +771,45 @@ func (a *App) ragFiles(setting RAGSetting) ([]ragFile, error) {
 			file.contentType = "pdf"
 			file.content, file.extractErr = extractRAGPDFText(path)
 		} else {
-			file.content = string(data)
+			if extension == "html" || extension == "htm" {
+				file.content = ragHTMLText(data)
+			} else {
+				file.content = string(data)
+			}
 		}
 		files = append(files, file)
 		return nil
 	})
 	return files, err
+}
+
+// Extract searchable text without embedding scripts, styles or markup.
+func ragHTMLText(data []byte) string {
+	root, err := html.Parse(bytes.NewReader(data))
+	if err != nil {
+		return ""
+	}
+	var text strings.Builder
+	var visit func(*html.Node)
+	visit = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			switch n.Data {
+			case "script", "style", "head", "template", "noscript":
+				return
+			case "br", "p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "td", "th", "section", "article":
+				text.WriteByte('\n')
+				defer text.WriteByte('\n')
+			}
+		}
+		if n.Type == html.TextNode {
+			text.WriteString(n.Data)
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			visit(child)
+		}
+	}
+	visit(root)
+	return strings.TrimSpace(text.String())
 }
 
 func ragContentType(extension string) string {

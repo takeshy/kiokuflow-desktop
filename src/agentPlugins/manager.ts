@@ -26,7 +26,7 @@ export interface AgentPluginManifest {
   keywords?: string[];
   extensions?: Record<string, Record<string, unknown>>;
 }
-export interface AgentPluginSkill { name: string; description: string; path: string; content: string; pluginName: string; references?: string[]; }
+export interface AgentPluginSkill { name: string; description: string; path: string; content: string; pluginName: string; references?: string[]; systemPromptFile?: string; systemPrompt?: string; }
 export interface AgentPluginPreview { manifest: AgentPluginManifest; repo: string; version: string; sourceType: "release" | "branch"; sourceRef: string; commitSha: string; skills: AgentPluginSkill[]; mcpServers: MCPServerConfig[]; warnings: string[]; files: Record<string, string>; executables: string[]; }
 
 export function parseAgentPluginManifest(text: string): { manifest: AgentPluginManifest; warnings: string[] } {
@@ -63,7 +63,7 @@ export function parseAgentPluginSkill(path: string, text: string, pluginName: st
   if (frontmatter.metadata !== undefined && (!record(frontmatter.metadata) || Object.values(frontmatter.metadata).some((value) => typeof value !== "string"))) throw new Error("invalid Agent Skill metadata");
   if (frontmatter["allowed-tools"] !== undefined && typeof frontmatter["allowed-tools"] !== "string") throw new Error("invalid Agent Skill allowed-tools");
   if (frontmatter.license !== undefined && typeof frontmatter.license !== "string") throw new Error("invalid Agent Skill license");
-  return { name: frontmatter.name, description: frontmatter.description, path, content: text, pluginName };
+  return { name: frontmatter.name, description: frontmatter.description, path, content: text, pluginName, systemPromptFile: typeof frontmatter.systemPrompt === "string" ? frontmatter.systemPrompt.trim().replace(/^\.\//, "") : undefined };
 }
 
 function stableID(plugin: string, server: string): string { let hash = 2166136261; for (const char of `${plugin}\0${server}`) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); } return `agent_plugin_${plugin}_${server}_${(hash >>> 0).toString(36)}`.replace(/[^a-z0-9_]/g, "_"); }
@@ -202,6 +202,10 @@ async function loadInstalledAgentPluginUncached(name: string, workspaceBase = ""
   for (const [path, content] of byPath) if (/^skills\/[^/]+\/SKILL\.md$/.test(path)) try {
     const skill = parseAgentPluginSkill(path, utf8.decode(decode(content)), name), prefix = `skills/${skill.name}/references/`;
     skill.references = [...byPath].filter(([candidate]) => candidate.startsWith(prefix)).sort(([left], [right]) => left.localeCompare(right)).flatMap(([candidate, encoded]) => { try { return [`[${candidate.slice(`skills/${skill.name}/`.length)}]\n${utf8.decode(decode(encoded))}`]; } catch { return []; } });
+    if (skill.systemPromptFile && !skill.systemPromptFile.split(/[\\/]/).some(part => !part || part === "..")) {
+      const encoded = byPath.get(`skills/${skill.name}/${skill.systemPromptFile}`);
+      if (encoded) skill.systemPrompt = utf8.decode(decode(encoded));
+    }
     skills.push(skill);
   } catch (error) { warnings.push(`${path}: ${String(error)}`); }
   let mcpServers: MCPServerConfig[] = []; const mcp = byPath.get("mcp.json"); if (mcp) { const base = workspaceBase.replace(/[\\/]$/, ""); const root = `${base}/.llm-hub/agent-plugins/${name}`; const result = parseAgentPluginMcp(utf8.decode(decode(mcp)), name, root, `${base}/.llm-hub/agent-plugin-data/${name}`); mcpServers = result.servers; warnings.push(...result.warnings); }

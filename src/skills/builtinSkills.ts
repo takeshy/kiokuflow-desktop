@@ -1152,6 +1152,13 @@ const ALL_BUILTIN_SKILLS: BuiltinSkillDefinition[] = [
   JSON_CANVAS,
   BASE,
   DASHBOARD,
+  {
+    id: "skill-creator",
+    name: "skill-creator",
+    description: "Create a reusable Workspace skill or a personal answer style from chat.",
+    instructions: `Create skills/<lowercase-hyphenated-id>/SKILL.md with YAML frontmatter containing name and description, followed by concise Markdown instructions. Check for an existing skill before proposing files. For a reusable system prompt, set systemPrompt: SYSTEM.md in the frontmatter and create SYSTEM.md in that skill folder. Place longer reference material under references/. Show the proposed paths and contents, then use the available file creation tool after the user approves. Once saved, the skill can be selected in chat or invoked with /<id>.`,
+    references: [],
+  },
 ];
 
 /** Default built-in skills to auto-activate in new chats. */

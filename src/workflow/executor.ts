@@ -1,7 +1,10 @@
+import { decisionBranches } from "./parser";
+import { decisionConfig, requestDecisions, parseDecisionQuestions, parseDecisionDefinition } from "../llm/decision";
 import { requireMcpApproval } from "../mcp/approval";
 import {
   applyPendingFileAction,
   chat,
+  cancelChat,
   type ChatRequest,
   type ChatToolDefinition,
   executeWorkflowShell,
@@ -87,7 +90,7 @@ export interface WorkflowExecutionServices {
   startNodeId?: string;
   interactionMode?: "panel" | "hotkey" | "event" | "headless";
   runtime?: {
-    cliSessionIds: Partial<Record<"codex" | "antigravity", string>>;
+    cliSessionIds: Partial<Record<"codex" | "antigravity" | "claude", string>>;
     lastCommand?: {
       nodeId: string;
       originalPrompt: string;
@@ -316,13 +319,13 @@ function workflowProviderForModel(
       : "vertex";
   } else if (/^claude-/i.test(model)) target = "anthropic";
   else if (/^(?:gpt-|o\d)/i.test(model)) target = "openai";
-  else if (/\b(?:codex|antigravity)\b/i.test(model)) target = "cli";
+  else if (/\b(?:codex|antigravity|claude cli)\b/i.test(model)) target = "cli";
   if (!target || !configured.includes(target)) return settings;
   const resolved = target === settings.provider
     ? settings
     : switchChatProvider(settings, target);
   if (target === "cli") {
-    const cliType = /antigravity/i.test(model) ? "antigravity" : "codex";
+    const cliType = /antigravity/i.test(model) ? "antigravity" : /claude cli/i.test(model) ? "claude" : "codex";
     return { ...resolved, cliType };
   }
   return resolved;
@@ -785,7 +788,7 @@ async function executeNode(
 ): Promise<
   {
     output?: unknown;
-    condition?: boolean;
+    condition?: boolean | string;
     usage?: WorkflowLog["usage"];
     mcpAppInfo?: WorkflowMcpAppInfo;
   }
@@ -814,6 +817,40 @@ async function executeNode(
         } catch { /* clipboard permission must not fail the workflow */ }
       }
       return { output: value };
+    }
+    case "decision": {
+      const value = (key: string) => property(node, key, variables, "");
+      const model = value("model") || services.chatSettings.decisionModel;
+      const config = decisionConfig(services.chatSettings, model);
+      const saveTo = value("saveTo");
+      const input = value("input");
+      const parseJson = (key: string, label: string) => {
+        try {
+          return JSON.parse(value(key)) as unknown;
+        } catch {
+          throw new Error(`Decision ${label} must be valid JSON after variable expansion.`);
+        }
+      };
+      if (value("decisionType") === "batch") {
+        if (!saveTo) throw new Error("Batch decisions require saveTo.");
+        if (!value("questions").trim()) throw new Error("Batch decisions require questions.");
+        const questions = parseDecisionQuestions(parseJson("questions", "questions"));
+        const output = await requestDecisions(input, questions, config, services.signal);
+        variables.set(saveTo, JSON.stringify(output));
+        return { output };
+      }
+      const definition = parseDecisionDefinition(value("decisionType"), value("criteria") ? parseJson("criteria", "criteria") : undefined);
+      const maximum = definition.type === "score" ? definition.criteria.length - 1 : 1;
+      const threshold = value("threshold") ? Number(value("threshold")) : maximum / 2;
+      if (!Number.isFinite(threshold) || threshold < 0 || threshold > maximum) throw new Error("Invalid decision threshold.");
+      if (definition.type === "choice") {
+        const branches = decisionBranches(node);
+        if (Object.keys(branches).length !== Object.keys(definition.criteria).length ||
+          !Object.keys(definition.criteria).every(key => Object.hasOwn(branches, key))) throw new Error("Every choice requires a branch.");
+      }
+      const { decision } = await requestDecisions(input, { decision: { ...definition, instructions: value("prompt") } }, config, services.signal);
+      if (saveTo) variables.set(saveTo, typeof decision === "boolean" ? String(decision) : decision);
+      return { output: decision, condition: typeof decision === "number" ? decision >= threshold : decision };
     }
     case "if":
     case "while": {
@@ -1510,6 +1547,8 @@ async function executeNode(
         services.onThinking?.(node.id, streamedThinking);
       });
       let result;
+      const cancelCommand = () => { void cancelChat(streamId).catch(() => {}); };
+      services.signal?.addEventListener("abort", cancelCommand, { once: true });
       try {
         const chatRequest: ChatRequest = {
           provider: settings.provider,
@@ -1539,7 +1578,7 @@ async function executeNode(
           fileToolMode: fileMode,
           cliType: settings.cliType,
           cliPath: settings.cliPaths[settings.cliType],
-          cliSessionId: services.runtime.cliSessionIds[settings.cliType] || "",
+          cliSessionId: settings.cliType === "codex" ? services.runtime.cliSessionIds.codex || "" : "",
           streamId,
           customTools,
           enableThinking: boolProperty(node, "enableThinking", true),
@@ -1547,7 +1586,12 @@ async function executeNode(
         };
         result = await runWorkflowChatWithAutoApply(
           chatRequest,
-          chat,
+          async request => {
+            services.signal?.throwIfAborted();
+            const reply = await chat(request);
+            services.signal?.throwIfAborted();
+            return reply;
+          },
           confirmFileEdits
             ? async (action): Promise<WorkflowFileActionOutcome> => {
               // Raised only once an edit is actually proposed, so headless runs
@@ -1586,6 +1630,7 @@ async function executeNode(
             : applyPendingFileAction,
         );
       } finally {
+        services.signal?.removeEventListener("abort", cancelCommand);
         unsubscribe();
         unsubscribeStream();
         await Promise.all(
@@ -1595,8 +1640,8 @@ async function executeNode(
       if (result.thinking && !streamedThinking) {
         services.onThinking?.(node.id, result.thinking);
       }
-      if (result.cliSessionId) {
-        services.runtime.cliSessionIds[settings.cliType] = result.cliSessionId;
+      if (settings.cliType === "codex" && result.cliSessionId) {
+        services.runtime.cliSessionIds.codex = result.cliSessionId;
       }
       let responseContent = result.content;
       const fenced = responseContent.trim().match(

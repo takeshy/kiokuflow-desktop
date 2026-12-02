@@ -309,6 +309,7 @@ test("Gemini combines native Google Search with RAG when Workspace file access i
   }));
   const f = fixture(undefined, callTool, {
     model: "gemini-3.8-live-extended-thinking",
+    thinkingLevel: "HIGH",
     webSearch: true,
     fileAccess: false,
     ragEnabled: true,
@@ -320,6 +321,7 @@ test("Gemini combines native Google Search with RAG when Workspace file access i
     JSON.parse(f.request.mock.calls[0][0].body!).bidiGenerateContentSetup,
     setup,
   );
+  assert.equal(setup.generationConfig.thinkingConfig.thinkingLevel, "HIGH");
   assert.deepEqual(setup.tools[1], { googleSearch: {} });
   assert.deepEqual(
     setup.tools[0].functionDeclarations.map(

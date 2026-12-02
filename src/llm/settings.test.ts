@@ -2,6 +2,8 @@ import { test } from "vitest";
 import { assertEquals } from "../testing/assert";
 import {
   chatModelChoices,
+  cliSessionIdsAfterTurn,
+  usesNativeCliSession,
   configuredModelOptions,
   configuredChatProviders,
   configuredEmbeddingProviders,
@@ -617,4 +619,32 @@ test("embedding model aliases stay available for RAG and never appear in Chat op
   expect(configuredModelOptions({ ...defaultChatSettings, modelProfiles: [profile] })).toEqual([]);
   const changed = updateModelProfile(settings, profile.id, { apiKey: "changed-key" });
   expect(changed.modelProfiles[0].embeddingModels).toEqual([]);
+});
+
+test("manually registered API IDs work before discovery and remain scoped to their provider", () => {
+  const id = "vendor/experimental-chat";
+  const profile = { ...newModelProfile("openai", false, true), id: "gateway",
+    manualModels: [id], enabledModels: [id], model: id, apiKey: "test", endpoint: "https://gateway.test/v1" };
+  const settings = selectModelProfile({ ...defaultChatSettings, modelProfiles: [profile] }, profile.id);
+  expect(configuredModelOptions(settings).map(option => option.model)).toContain(id);
+  expect(() => assertChatModelEnabled(settings)).not.toThrow();
+  const changed = updateModelProfile(settings, profile.id, { endpoint: "https://other.test/v1" });
+  expect(configuredModelOptions(changed)).toEqual([]);
+});
+
+test("chats resume Codex and Antigravity transcripts only when the full history would be sent", () => {
+  const base = { ...defaultChatSettings, provider: "cli" as const, chatHistoryLimit: null, chatRoutingEnabled: false };
+  assertEquals(usesNativeCliSession({ ...base, cliType: "antigravity" }), true);
+  assertEquals(usesNativeCliSession({ ...base, cliType: "codex" }), true);
+  assertEquals(usesNativeCliSession({ ...base, cliType: "claude" }), false);
+  assertEquals(usesNativeCliSession({ ...base, cliType: "antigravity", chatHistoryLimit: 4 }), false);
+  assertEquals(usesNativeCliSession({ ...base, cliType: "antigravity", chatRoutingEnabled: true }), false);
+  assertEquals(usesNativeCliSession({ ...base, cliType: "antigravity", provider: "gemini" }), false);
+});
+
+test("a turn keeps only the transcript of the CLI that answered it", () => {
+  assertEquals(cliSessionIdsAfterTurn(true, "antigravity", "agy-1"), { antigravity: "agy-1" });
+  // Another provider answered, or the CLI did not resume: every stored transcript is now behind.
+  assertEquals(cliSessionIdsAfterTurn(false, "antigravity", "agy-1"), {});
+  assertEquals(cliSessionIdsAfterTurn(true, "codex", undefined), {});
 });

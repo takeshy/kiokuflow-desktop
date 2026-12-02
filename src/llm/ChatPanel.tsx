@@ -1,3 +1,4 @@
+import { chooseChatAdditions, type RoutingCandidate } from "./chatRouting";
 import { useI18n } from "../i18n/context";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -9,6 +10,7 @@ import {
   Check,
   Database,
   FileCode2,
+  GitFork,
   FileText,
   LayoutDashboard,
   Library,
@@ -27,9 +29,11 @@ import {
 import { MarkdownPreview } from "../components/MarkdownPreview";
 import {
   clampReadAloudRate,
+  cliSessionIdsAfterTurn,
   MAX_READ_ALOUD_RATE,
   MIN_READ_ALOUD_RATE,
   resolveSpeechSettings,
+  usesNativeCliSession,
 } from "./settings";
 import { SpeechActivity } from "./SpeechActivity";
 import { useChatSpeech } from "./useChatSpeech";
@@ -41,7 +45,7 @@ import {
   useReadAloudRate,
   whenReadingSettles,
 } from "./readAloud";
-import { attachedActiveFile } from "./chatFileContext";
+import { attachedActiveFile, chatMessageForRequest, cliPrintMessageForRequest, hasGoogleSearchHistory, limitReplayedAttachments } from "./chatFileContext";
 import { speechShortcutLabel } from "./speechShortcut";
 import {
   applyPendingFileAction,
@@ -169,6 +173,7 @@ interface ChatSession {
   title: string;
   messages: ChatMessage[];
   cliSessionIds: Partial<Record<CLIType, string>>;
+  googleSearchHistory?: boolean;
   activeSkillPaths: string[];
   dismissedContextSkillPaths: string[];
   activeOkfBundleIds: string[];
@@ -373,6 +378,7 @@ function usesOfficialOpenAIResponses(settings: ChatSettings): boolean {
 }
 
 function supportsOnDemandRag(settings: ChatSettings): boolean {
+  if (settings.provider === "openai" && settings.localFramework === "opencode") return false;
   return settings.provider !== "cli" || settings.cliType === "codex";
 }
 
@@ -424,6 +430,7 @@ function normalizeSessions(value: unknown): ChatSession[] {
   if (!Array.isArray(value) || !value.length) return [newSession()];
   return (value as ChatSession[]).map((session) => ({
     ...session,
+    cliSessionIds: session.cliSessionIds ?? {},
     activeSkillPaths: Array.isArray(session.activeSkillPaths)
       ? session.activeSkillPaths
       : DEFAULT_BUILTIN_SKILL_IDS.map((id) =>
@@ -478,26 +485,15 @@ function titleFrom(text: string): string {
     : firstLine || "New chat";
 }
 
-function contextMessage(text: string, files: AttachedFile[]): string {
-  const textFiles = files.filter((file) => !file.content.startsWith("data:"));
-  if (textFiles.length === 0) return text;
-  const context = textFiles.map((file) =>
-    `\n--- BEGIN FILE: ${file.path} ---\n${file.content}\n--- END FILE: ${file.path} ---`
-  ).join("\n");
-  return `${text}\n\nThe following Workspace files are attached as context:${context}`;
-}
-
-function attachedChatAttachments(files: AttachedFile[]) {
-  return files.flatMap((file) => {
-    const match = file.content.match(/^data:([^;,]+);base64,([\s\S]+)$/);
-    return match
-      ? [{
-        name: file.path.split("/").at(-1) || file.path,
-        mimeType: match[1],
-        data: match[2],
-      }]
-      : [];
-  });
+// Attachment snapshots stay in memory for replay and forks within this app
+// session. Saved history keeps only their names, so note text and binary data
+// are never written to the history file; restored turns report them missing.
+function messageForStorage(message: ChatMessage): ChatMessage {
+  if (!message.attachedFiles?.some((file) => file.content !== undefined)) return message;
+  return {
+    ...message,
+    attachedFiles: message.attachedFiles.map(({ content: _content, ...file }) => file),
+  };
 }
 
 function attachedFileSummary(file: AttachedFile): ChatAttachedFile {
@@ -519,6 +515,8 @@ function attachedFileSummary(file: AttachedFile): ChatAttachedFile {
     type,
     mimeType,
     automatic: file.automatic,
+    content: file.content,
+    rag: file.rag,
   };
 }
 
@@ -629,6 +627,7 @@ export function ChatPanel({
   >("idle");
   const savedNotePathsRef = useRef(new Map<string, string>());
   const { t, language } = useI18n();
+  const forkDraft = useRef<{ session: string; files: AttachedFile[]; missing: boolean } | null>(null);
   const [activeID, setActiveID] = useState("");
   const [liveTarget, setLiveTarget] = useState<{ workspace: string; sessionID: string } | null>(null);
   const [input, setInput] = useState("");
@@ -655,6 +654,8 @@ export function ChatPanel({
   const [fileQuery, setFileQuery] = useState("");
   const [fileLoading, setFileLoading] = useState(false);
   const [toolMenuOpen, setToolMenuOpen] = useState(false);
+  const [skillFilter, setSkillFilter] = useState("");
+  const matchesSkillFilter = (...parts: string[]) => parts.join(" ").toLowerCase().includes(skillFilter.toLowerCase().trim());
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
   const [skills, setSkills] = useState<WorkspaceSkill[]>([]);
   const [okfBundles, setOkfBundles] = useState<OkfBundle[]>([]);
@@ -728,15 +729,15 @@ export function ChatPanel({
     string | null
   >(null);
   const endRef = useRef<HTMLDivElement | null>(null);
-  const abortRef = useRef(false);
   const activeRunControllerRef = useRef<AbortController | null>(null);
   const activeRunFileRef = useRef<{ path: string; content: string } | null>(
     null,
   );
   const streamRef = useRef<
-    { streamId: string; sessionId: string; messageId: string } | null
+    { streamId: string; sessionId: string; messageId: string; separateText?: boolean } | null
   >(null);
   const streamQueueRef = useRef<ChatStreamEvent[]>([]);
+  const flushStreamRef = useRef<() => void>(() => {});
   const streamTimerRef = useRef<number | null>(null);
   const skillMenuRef = useRef<HTMLDivElement | null>(null);
   const toolMenuRef = useRef<HTMLDivElement | null>(null);
@@ -810,6 +811,9 @@ export function ChatPanel({
   const activeSession = sessions.find((session) => session.id === activeID) ??
     sessions[0];
   const messages = activeSession?.messages ?? [];
+  const googleSearchHistory = activeSession?.googleSearchHistory || hasGoogleSearchHistory(messages);
+  const omitAntigravityHistory = settings.provider === "cli" && settings.cliType === "antigravity" &&
+    messages.length > 0 && settings.chatHistoryLimit !== 0 && googleSearchHistory;
   const saveAsNote = useCallback(async () => {
     if (!activeSession || messages.length === 0 || saveNoteState !== "idle") {
       return;
@@ -853,7 +857,6 @@ export function ChatPanel({
     activeSession?.dismissedContextSkillPaths ?? [];
   const activeOkfBundleIds = activeSession?.activeOkfBundleIds ?? [];
   const activeOkfBundleIdsRef = useRef(activeOkfBundleIds);
-  activeOkfBundleIdsRef.current = activeOkfBundleIds;
   const setActiveSkillPaths = useCallback(
     (update: string[] | ((paths: string[]) => string[])) => {
       if (!activeSession) return;
@@ -991,7 +994,7 @@ export function ChatPanel({
     return [
       ...(context ? [context] : []),
       ...selectedSkills.filter((skill) =>
-        !isBuiltinSkillPath(skill.folderPath)
+        !isBuiltinSkillPath(skill.folderPath) || skill.folderPath === builtinFolderPath("skill-creator")
       ),
     ];
   }, [
@@ -1022,7 +1025,6 @@ export function ChatPanel({
     activeSkills,
   ]);
   const skillWorkflowsRef = useRef(skillWorkflows);
-  skillWorkflowsRef.current = skillWorkflows;
   const filteredPaths = useMemo(() => {
     const query = fileQuery.trim().toLowerCase();
     return filePaths.filter((path) =>
@@ -1163,15 +1165,16 @@ export function ChatPanel({
         settings.maxSavedChatHistories,
       )
       : sessions;
-    const serialized = JSON.stringify({
-      activeSessionId: activeID,
-      sessions: retainedSessions.map((session) => ({
-        ...session,
-        messages: session.messages.slice(-100),
-      })),
-    });
     let cancelled = false;
     const timer = window.setTimeout(() => {
+      // Serialize after the debounce so streamed updates do not re-encode history.
+      const serialized = JSON.stringify({
+        activeSessionId: activeID,
+        sessions: retainedSessions.map((session) => ({
+          ...session,
+          messages: session.messages.slice(-100).map(messageForStorage),
+        })),
+      });
       if (historyEncryptionPreferences().chat) {
         void encryptHistoryPayload(serialized, "chat-history").then(
           (encrypted) => {
@@ -1231,8 +1234,16 @@ export function ChatPanel({
     setPending(null);
     setError("");
     setRagWarning("");
-    setAttachedFiles((current) => current.filter((file) => file.automatic));
-    setDismissedAutomaticPath(null);
+    const draft = forkDraft.current;
+    forkDraft.current = null;
+    if (draft && draft.session === activeSession?.id) {
+      setAttachedFiles(draft.files);
+      setDismissedAutomaticPath(activeFile?.path ?? null);
+      if (draft.missing) setError(t("chat.forkLegacy"));
+    } else {
+      setAttachedFiles((current) => current.filter((file) => file.automatic));
+      setDismissedAutomaticPath(null);
+    }
   }, [activeSession?.id]);
 
   useEffect(() => {
@@ -1476,6 +1487,7 @@ export function ChatPanel({
 
   useEffect(() => {
     const flush = () => {
+      if (streamTimerRef.current !== null) window.clearTimeout(streamTimerRef.current);
       streamTimerRef.current = null;
       const events = streamQueueRef.current.splice(0);
       const target = streamRef.current;
@@ -1520,9 +1532,16 @@ export function ChatPanel({
         )
       );
     };
+    flushStreamRef.current = flush;
     const unsubscribe = onChatStream((event) => {
-      if (streamRef.current?.streamId !== event.streamId) return;
-      streamQueueRef.current.push(event);
+      const target = streamRef.current;
+      if (!target || target.streamId !== event.streamId) return;
+      if (target.separateText && event.type === "text" && event.delta) {
+        target.separateText = false;
+        streamQueueRef.current.push({ ...event, delta: "\n\n" + event.delta });
+      } else {
+        streamQueueRef.current.push(event);
+      }
       if (streamTimerRef.current === null) {
         streamTimerRef.current = window.setTimeout(flush, 40);
       }
@@ -1553,6 +1572,33 @@ export function ChatPanel({
     const created = newSession();
     setSessions((current) => [created, ...current]);
     setActiveID(created.id);
+  };
+
+  const forkFromMessage = (index: number) => {
+    const message = messages[index];
+    if (!activeSession || loading || liveOpen || message.role !== "user") return;
+    const prefix = messages.slice(0, index);
+    const fork = {
+      ...newSession(prefix),
+      title: titleFrom(message.content),
+      // Grounding can only come from a Gemini or Vertex reply the fork keeps.
+      googleSearchHistory: googleSearchHistory && prefix.some(item =>
+        item.role === "assistant" && (item.provider === "gemini" || item.provider === "vertex")),
+      activeSkillPaths, dismissedContextSkillPaths, activeOkfBundleIds,
+      activeMcpServerNames: activeSession.activeMcpServerNames,
+    };
+    const summaries = message.attachedFiles ?? [];
+    forkDraft.current = {
+      session: fork.id,
+      files: summaries.flatMap(file => typeof file.content === "string"
+        ? [{ path: file.path, content: file.content, rag: file.rag }] : []),
+      missing: summaries.some(file => file.content === undefined),
+    };
+    setSessions(current => [fork, ...current]);
+    setActiveID(fork.id);
+    setInput(message.content);
+    historyIndexRef.current = null;
+    composerRef.current?.focus();
   };
 
   const deleteChat = () => {
@@ -1619,7 +1665,8 @@ export function ChatPanel({
   };
 
   const send = async (override?: string) => {
-    const text = (override ?? input).trim();
+    const text = (override ?? input).trim() || (attachedFiles.some(file => !file.automatic)
+      ? (language === "ja" ? "添付ファイルを確認してください。" : "Review the attached files.") : "");
     if (!text || loading || !activeSession) return;
     speech.stop();
     // Only what the user typed belongs in recall; continuation prompts the panel
@@ -1709,6 +1756,19 @@ export function ChatPanel({
       setError(caught instanceof Error ? caught.message : String(caught));
       return;
     }
+    if (settings.provider === "cli" && settings.cliType !== "antigravity") {
+      const unsupported = attachedFiles.filter(file => {
+        const mime = file.content.match(/^data:([^;,]+);base64,/)?.[1];
+        if (!mime) return false;
+        return !(settings.cliType === "claude" && (mime === "application/pdf" || mime.startsWith("text/"))) &&
+          !mime.startsWith("image/");
+      });
+      if (unsupported.length) {
+        setError(`${cliNames[settings.cliType]} · ${t("chat.unsupportedFiles")} ${unsupported.map(file => file.path).join(", ")}`);
+        if (override !== undefined) setInput(text);
+        return;
+      }
+    }
     const fileAtSend = attachedActiveFile(activeFile?.path, attachedFiles);
     let promptText = invokedSkill
       ? skillInvocation?.[2]?.trim() ||
@@ -1752,19 +1812,23 @@ export function ChatPanel({
     const displayMessage = {
       role: "user",
       content: displayText,
+      promptText: promptText !== displayText ? promptText : undefined,
       attachedFiles: attachedFiles.length
         ? attachedFiles.map(attachedFileSummary)
         : undefined,
     } satisfies ChatMessage;
     const next = [...messages, displayMessage];
-    const binaryAttachments = attachedChatAttachments(attachedFiles);
-    const requestMessages = [...messages, {
-      ...displayMessage,
-      content: contextMessage(promptText, attachedFiles),
-      attachments: binaryAttachments.length ? binaryAttachments : undefined,
-    }];
+    const historyLimit = omitAntigravityHistory ? 0 : settings.chatHistoryLimit;
+    const history = historyLimit == null ? next : next.slice(-1 - historyLimit);
+    // The CLI host budgets replayed files itself.
+    const requestMessages = settings.provider === "cli" && settings.cliType !== "codex"
+      ? history.map(cliPrintMessageForRequest)
+      : limitReplayedAttachments(history).map(chatMessageForRequest);
     const sessionIDAtSend = activeSession.id;
-    const nativeSessionID = activeSession.cliSessionIds[settings.cliType] ?? "";
+    // The full history is still built above, so a turn without a stored ID replays it.
+    const useNativeSession = usesNativeCliSession(settings);
+    const nativeSessionID = useNativeSession ? activeSession.cliSessionIds[settings.cliType] ?? "" : "";
+    let resumeSent = false;
     const providerAtSend = settings.provider;
     const modelAtSend = settings.provider === "cli"
       ? cliNames[settings.cliType]
@@ -1803,22 +1867,16 @@ export function ChatPanel({
       (session) => ({
         ...session,
         title: session.messages.length === 0 ? titleFrom(text) : session.title,
+        googleSearchHistory: googleSearchHistory || (webSearchEnabled && (providerAtSend === "gemini" || providerAtSend === "vertex")),
         messages: [...next, placeholder],
         updatedAt: Date.now(),
       }),
     );
-    abortRef.current = false;
     const runController = new AbortController();
     activeRunControllerRef.current = runController;
     activeRunFileRef.current = fileAtSend;
     let releaseMcp = async () => undefined;
     try {
-      skillsAtSend = await loadActiveSkillContents(skillMetadataAtSend);
-      skillWorkflowsRef.current = collectSkillWorkflows(skillsAtSend);
-      const okfPrompt = await buildOkfSystemPrompt(
-        settings.okfRoot || "Knowledge",
-        activeOkfBundleIds,
-      );
       const slashMcpNames = invokedCommand?.enabledMcpServers;
       const sessionMcpNames = activeSession?.activeMcpServerNames;
       const configuredMcpServers = slashMcpNames != null
@@ -1832,10 +1890,31 @@ export function ChatPanel({
           enabled: server.enabled && sessionMcpNames.includes(server.name),
         }))
         : settings.mcpServers;
+      const installs = await listAgentPlugins().catch(() => []);
+      const canUseMcp = settings.provider !== "cli" && !/(?:image|imagen)/i.test(settings.model);
+      const candidates: RoutingCandidate[] = [
+        ...skills.filter(skill => !skillMetadataAtSend.includes(skill) &&
+          !dismissedContextSkillPaths.includes(skill.skillFilePath) &&
+          (skill.folderPath !== builtinFolderPath("skill-creator") || ["all", "noSearch"].includes(settings.fileToolMode)))
+          .map(skill => ({ kind: "skill" as const, id: skill.skillFilePath, name: skill.name, description: skill.description })),
+        // A command that names its MCP servers is a restriction routing must not widen.
+        ...settings.mcpServers.filter(server => canUseMcp && slashMcpNames == null && server.verified && server.enabled &&
+          !configuredMcpServers.some(selected => selected.id === server.id && selected.enabled) &&
+          (!server.agentPlugin || installs.some(plugin => plugin.name === server.agentPlugin?.pluginName && plugin.enabled)))
+          .map(server => ({ kind: "server" as const, id: server.id, name: server.name, description: server.toolHints.join(", ") })),
+        ...okfBundles.filter(bundle => !activeOkfBundleIds.includes(bundle.id))
+          .map(bundle => ({ kind: "knowledge" as const, id: bundle.id, name: bundle.name, description: bundle.description || bundle.name })),
+      ];
+      const additions = await chooseChatAdditions(settings, candidates, history, runController.signal);
+      const added = (kind: RoutingCandidate["kind"], id: string) => additions.some(item => item.kind === kind && item.id === id);
+      skillsAtSend = await loadActiveSkillContents([...skillMetadataAtSend, ...skills.filter(skill => added("skill", skill.skillFilePath))]);
+      skillWorkflowsRef.current = collectSkillWorkflows(skillsAtSend);
+      const knowledge = [...activeOkfBundleIds, ...okfBundles.filter(bundle => added("knowledge", bundle.id)).map(bundle => bundle.id)];
+      activeOkfBundleIdsRef.current = knowledge;
+      const okfPrompt = await buildOkfSystemPrompt(settings.okfRoot || "Knowledge", knowledge);
       const selectedMcpServers = resolveAgentPluginMcpServers(
-        configuredMcpServers,
-        skillMetadataAtSend.map((skill) => skill.skillFilePath),
-        await listAgentPlugins().catch(() => []),
+        configuredMcpServers.map(server => added("server", server.id) ? { ...server, enabled: true } : server),
+        skillsAtSend.map(skill => skill.skillFilePath), installs,
       );
       const effectiveMcpServers = selectedMcpServers.map((server) => {
         const configuredProjectId = server.headers["x-goog-user-project"] ||
@@ -1925,6 +2004,19 @@ export function ChatPanel({
         ragName && ragSetting && workspaceBase &&
           supportsOnDemandRag(settings),
       );
+      const retrieveContext = async () => {
+        if (!ragName || !ragSetting || !workspaceBase || hasExplicitRAGContext) return "";
+        const results = await searchRAG(ragName, text, resolveRAGSetting(settings, ragSetting));
+        runController.signal.throwIfAborted();
+        ragSources = mergeRagSources([], results);
+        return "Selected RAG index results (reference data):\n" + formatRagSearchToolResult(text, results, 0);
+      };
+      // A failed lookup costs only the index context, not the whole reply.
+      const retrievedContext = dynamicRagEnabled ? "" : await retrieveContext().catch((caught: unknown) => {
+        runController.signal.throwIfAborted();
+        setRagWarning(t("chat.ragSearchFailed").replace("{error}", caught instanceof Error ? caught.message : String(caught)));
+        return "";
+      });
       const unsubscribeMcp = mcpBindings.length || dynamicRagEnabled
         ? onChatToolRequest((request) => {
           if (request.streamId !== streamId) return;
@@ -2043,7 +2135,7 @@ export function ChatPanel({
       const customTools = [
         ...skillWorkflowTool(skillsAtSend),
         ...(dashboardSkillActive ? [getWorkflowSpecTool] : []),
-        ...okfDocumentTool(activeOkfBundleIds),
+        ...okfDocumentTool(knowledge),
         ...(dynamicRagEnabled ? [ragSearchTool] : []),
         ...mcpBindings.map(({ name, description, parameters }) => ({
           name,
@@ -2058,6 +2150,7 @@ export function ChatPanel({
           ? `- ${server.name}: Google Cloud project ID is ${projectId}. Use projects/${projectId} whenever an MCP tool requires a project parent or resource name. Do not guess or search for another project ID.`
           : `- ${server.name}: no explicit Google Cloud project ID is configured.`;
       }).join("\n");
+      const localDatePrompt = `Current local date and time: ${new Date().toLocaleString(language, { dateStyle: "full", timeStyle: "long" })}`;
       const chatRequest = {
         conversationId: sessionIDAtSend,
         provider: settings.provider,
@@ -2082,12 +2175,15 @@ export function ChatPanel({
           settings.fileToolMode === "noSearch"
             ? buildNoDiscoverySystemPrompt({
               ragRequested: Boolean(ragName && ragSetting),
-              hasRagContext: hasExplicitRAGContext,
+              hasRagContext: hasExplicitRAGContext || !!retrievedContext,
               ragSearchAvailable: dynamicRagEnabled,
             })
             : "",
+          retrievedContext,
           dynamicRagEnabled ? ragSearchSystemPrompt() : "",
           settings.speech.autoReadAloud ? buildReadAloudSystemPrompt() : "",
+          ...skillsAtSend.map(skill => skill.systemPrompt?.trim()),
+          localDatePrompt,
         ].filter(Boolean).join("\n\n"),
         enableFileTools: settings.enableFileTools,
         fileToolMode: settings.fileToolMode,
@@ -2114,7 +2210,23 @@ export function ChatPanel({
         },
         messages: requestMessages,
       } as const;
-      let result = await chat(chatRequest);
+      runController.signal.throwIfAborted();
+      let result;
+      resumeSent = !!nativeSessionID;
+      try {
+        result = await chat(chatRequest);
+      } catch (error) {
+        const local = settings.modelProfiles.some(profile => profile.id === settings.selectedModelProfileId && profile.local);
+        if (!local || !dynamicRagEnabled || !String(error).includes("model rejected function calling:")) throw error;
+        const context = await retrieveContext();
+        runController.signal.throwIfAborted();
+        result = await chat({ ...chatRequest, customTools: [], fileToolMode: "none", enableFileTools: false,
+          systemPrompt: [settings.systemPrompt, buildSkillSystemPrompt(skillsAtSend), okfPrompt, context,
+            "Answer from the supplied context. This model does not support function calling.",
+            settings.speech.autoReadAloud ? buildReadAloudSystemPrompt() : "", ...skillsAtSend.map(skill => skill.systemPrompt),
+            localDatePrompt].filter(Boolean).join("\n\n"),
+        });
+      }
       if (settings.provider === "cli" && skillsAtSend.length > 0) {
         let accumulated = "", accumulatedThinking = "";
         const accumulatedTools = new Set(result.toolsUsed || []);
@@ -2138,7 +2250,19 @@ export function ChatPanel({
           for (
             const tool of [...(result.toolsUsed || []), ...processed.toolsUsed]
           ) accumulatedTools.add(tool);
-          if (!processed.followUp || abortRef.current) break;
+          if (!processed.followUp) break;
+          // Retire queued raw markers before the next CLI turn starts streaming.
+          if (streamRef.current?.messageId === assistantMessageId) flushStreamRef.current();
+          const display = accumulated;
+          updateSession(sessionIDAtSend, session => ({
+            ...session,
+            messages: session.messages.map(message => message.id === assistantMessageId
+              ? { ...message, content: display } : message),
+          }));
+          runController.signal.throwIfAborted();
+          if (iteration === 4) break;
+          const followUpStreamId = sessionID();
+          streamRef.current = { streamId: followUpStreamId, sessionId: sessionIDAtSend, messageId: assistantMessageId, separateText: !!display };
           conversation = [
             ...conversation,
             { role: "assistant", content: raw },
@@ -2146,6 +2270,7 @@ export function ChatPanel({
           ];
           result = await chat({
             ...chatRequest,
+            streamId: followUpStreamId,
             messages: conversation,
             cliSessionId,
           });
@@ -2159,7 +2284,9 @@ export function ChatPanel({
           cliSessionId,
         };
       }
-      if (abortRef.current) return;
+      if (runController.signal.aborted) return;
+      flushStreamRef.current();
+      streamRef.current = null;
       const content = result.content ||
         (result.pendingAction
           ? "I prepared a file change for your review."
@@ -2203,22 +2330,20 @@ export function ChatPanel({
             elapsedMs: Math.round(performance.now() - startedAt),
           }
         ),
-        cliSessionIds: result.cliSessionId
-          ? {
-            ...session.cliSessionIds,
-            [settings.cliType]: result.cliSessionId,
-          }
-          : session.cliSessionIds,
+        cliSessionIds: cliSessionIdsAfterTurn(useNativeSession, settings.cliType, result.cliSessionId),
         updatedAt: Date.now(),
       }));
       setPending(result.pendingAction ?? null);
     } catch (caught) {
-      if (!abortRef.current) {
+      if (!runController.signal.aborted) {
         setError(caught instanceof Error ? caught.message : String(caught));
         updateSession(
           sessionIDAtSend,
           (session) => ({
             ...session,
+            // A stored transcript can be gone (deleted, or history synced from
+            // another machine). Drop it so the next send replays the history.
+            cliSessionIds: resumeSent ? {} : session.cliSessionIds,
             messages: session.messages.filter((message) =>
               message.id !== assistantMessageId || !!message.content ||
               !!message.thinking || !!message.toolsUsed?.length
@@ -2228,7 +2353,7 @@ export function ChatPanel({
       }
     } finally {
       await releaseMcp();
-      if (streamRef.current?.streamId === streamId) {
+      if (streamRef.current?.messageId === assistantMessageId) {
         streamRef.current = null;
         streamQueueRef.current = [];
         if (streamTimerRef.current !== null) {
@@ -2239,8 +2364,8 @@ export function ChatPanel({
       if (activeRunControllerRef.current === runController) {
         activeRunControllerRef.current = null;
         activeRunFileRef.current = null;
+        setLoading(false);
       }
-      setLoading(false);
     }
   };
 
@@ -2372,9 +2497,8 @@ export function ChatPanel({
     }
   };
 
-  return (
-    <section className="chat-panel">
-      {liveOpen && (
+  if (liveOpen) {
+    return (
         <LiveConversation
           settings={settings}
           workspace={workspaceBase}
@@ -2382,6 +2506,7 @@ export function ChatPanel({
           currentFile={activeFile}
           onClose={(transcript) => {
             setLiveTarget(null);
+            requestAnimationFrame(() => composerRef.current?.focus());
             if (!transcript.length) return;
             const firstUtterance = transcript.find((message) => message.role === "user");
             updateSession(liveTarget.sessionID, (session) => ({
@@ -2392,7 +2517,11 @@ export function ChatPanel({
             }));
           }}
         />
-      )}
+    );
+  }
+
+  return (
+    <section className="chat-panel">
       <header className="chat-panel-header">
         <div>
           <Bot size={17} />
@@ -2524,6 +2653,9 @@ export function ChatPanel({
           >
             <span>
               {message.role === "user" ? "You" : assistantLabel(message)}
+              {message.role === "user" && <button type="button" className="chat-fork"
+                title={t("chat.fork")} aria-label={t("chat.fork")} disabled={loading || liveOpen}
+                onClick={() => forkFromMessage(index)}><GitFork size={13} /></button>}
             </span>
             {message.role === "assistant" && message.thinking && (
               <details className="chat-response-thinking">
@@ -2850,6 +2982,7 @@ export function ChatPanel({
             </section>
           </div>
         )}
+        {omitAntigravityHistory && <div role="status" className="settings-status">{t("chat.agyGroundedHistory")}</div>}
         {ragWarning && <div role="status" className="settings-status">{ragWarning}</div>}
         {error && <div className="chat-error">{error}</div>}
         <div ref={endRef} />
@@ -2987,6 +3120,25 @@ export function ChatPanel({
         <div className="chat-composer">
           <textarea
             ref={composerRef}
+            onPaste={(event) => {
+              const images = Array.from(event.clipboardData.items)
+                .filter(item => item.kind === "file" && item.type.startsWith("image/"))
+                .map(item => item.getAsFile()).filter((file): file is File => !!file);
+              if (!images.length || loading || !activeSession) return;
+              if (!event.clipboardData.getData("text/plain")) event.preventDefault();
+              const target = activeSession.id;
+              for (const image of images) {
+                const reader = new FileReader();
+                reader.onload = () => {
+                  if (activeSessionRef.current?.id !== target || typeof reader.result !== "string") return;
+                  const content = reader.result;
+                  const path = `paste-${crypto.randomUUID().slice(0, 8)}-${image.name || "image"}`;
+                  setAttachedFiles(current => [...current, { path, content }]);
+                };
+                reader.onerror = () => setError(t("chat.pasteFailed"));
+                reader.readAsDataURL(image);
+              }
+            }}
             value={input}
             onChange={(event) => {
               historyIndexRef.current = null;
@@ -3153,19 +3305,21 @@ export function ChatPanel({
             <button
               type="button"
               className={`chat-clear ${activeSkills.length ? "active" : ""}`}
-              disabled={loading || skills.length === 0}
-              onClick={() => setSkillMenuOpen((open) => !open)}
-              title="Workspace skills"
+              disabled={loading || (!skills.length && !settings.mcpServers.length)}
+              onClick={() => { setSkillFilter(""); setSkillMenuOpen(open => !open); }}
+              title="Skills and MCP servers"
             >
               <Library size={15} />
             </button>
             {skillMenuOpen && (
               <div className="chat-skill-menu">
                 <header>
-                  <strong>Agent skills</strong>
-                  <small>Built in + skills/*/SKILL.md</small>
+                  <strong>Skills and MCP servers</strong>
+                  <button type="button" onClick={() => setSkillMenuOpen(false)} aria-label={t("common.close")}><X size={13} /></button>
                 </header>
-                {skills.map((skill) => (
+                <input type="search" aria-label="Filter skills and MCP servers" placeholder="Filter skills and MCP servers" autoFocus
+                  value={skillFilter} onChange={event => setSkillFilter(event.target.value)} />
+                {skills.filter(skill => matchesSkillFilter(skill.name, skill.description)).map((skill) => (
                   <label key={skill.skillFilePath}>
                     <input
                       type="checkbox"
@@ -3207,55 +3361,10 @@ export function ChatPanel({
                     </span>
                   </label>
                 ))}
-              </div>
-            )}
-          </div>
-          <div className="chat-tool-menu-wrap" ref={toolMenuRef}>
-            <button
-              type="button"
-              className={`chat-clear ${
-                settings.fileToolMode !== "all" ||
-                  settings.mcpServers.some((server) => !server.enabled)
-                  ? "active"
-                  : ""
-              }`}
-              disabled={loading}
-              onClick={() => setToolMenuOpen((open) => !open)}
-              title="Workspace (vault), MCP tools and read-aloud"
-            >
-              <Database size={15} />
-            </button>
-            {toolMenuOpen && (
-              <div className="chat-tool-menu">
-                {(["all", "noSearch", "readOnly", "none"] as FileToolMode[])
-                  .map((mode) => (
-                    <button
-                      type="button"
-                      className={settings.fileToolMode === mode
-                        ? "selected"
-                        : ""}
-                      key={mode}
-                      onClick={() => {
-                        onSettingsChange({
-                          ...settings,
-                          fileToolMode: mode,
-                          enableFileTools: mode !== "none",
-                        });
-                      }}
-                    >
-                      {mode === "all"
-                        ? "Workspace: all"
-                        : mode === "readOnly"
-                        ? "Read only / 読み取り専用"
-                        : mode === "noSearch"
-                        ? "Workspace: no discovery"
-                        : "Workspace: off"}
-                    </button>
-                  ))}
                 {settings.mcpServers.length > 0 && (
                   <>
                     <div className="chat-tool-menu-heading">MCP servers</div>
-                    {settings.mcpServers.map((server) => (
+                    {settings.mcpServers.filter(server => matchesSkillFilter(server.name, ...server.toolHints)).map((server) => (
                       <label
                         key={server.id}
                         title={server.toolHints.join(", ")}
@@ -3266,7 +3375,7 @@ export function ChatPanel({
                           checked={activeMcpServers.some((item) =>
                             item.id === server.id
                           )}
-                          disabled={!server.verified}
+                          disabled={!server.verified || settings.provider === "cli" || /(?:image|imagen)/i.test(settings.model)}
                           onChange={(event) => {
                             const checked = event.target.checked;
                             if (checked && !server.enabled) {
@@ -3307,6 +3416,51 @@ export function ChatPanel({
                     ))}
                   </>
                 )}
+              </div>
+            )}
+          </div>
+          <div className="chat-tool-menu-wrap" ref={toolMenuRef}>
+            <button
+              type="button"
+              className={`chat-clear ${
+                settings.fileToolMode !== "all" ||
+                  settings.mcpServers.some((server) => !server.enabled)
+                  ? "active"
+                  : ""
+              }`}
+              disabled={loading}
+              onClick={() => setToolMenuOpen((open) => !open)}
+              title="Workspace tools and read-aloud"
+            >
+              <Database size={15} />
+            </button>
+            {toolMenuOpen && (
+              <div className="chat-tool-menu">
+                {(["all", "noSearch", "readOnly", "none"] as FileToolMode[])
+                  .map((mode) => (
+                    <button
+                      type="button"
+                      className={settings.fileToolMode === mode
+                        ? "selected"
+                        : ""}
+                      key={mode}
+                      onClick={() => {
+                        onSettingsChange({
+                          ...settings,
+                          fileToolMode: mode,
+                          enableFileTools: mode !== "none",
+                        });
+                      }}
+                    >
+                      {mode === "all"
+                        ? "Workspace: all"
+                        : mode === "readOnly"
+                        ? "Read only / 読み取り専用"
+                        : mode === "noSearch"
+                        ? "Workspace: no discovery"
+                        : "Workspace: off"}
+                    </button>
+                  ))}
                 <div className="chat-tool-menu-heading">
                   {t("speech.readAloud")}
                 </div>
@@ -3437,12 +3591,13 @@ export function ChatPanel({
           <button
             type="button"
             className="chat-send"
-            disabled={!loading && !input.trim()}
+            disabled={!loading && !input.trim() && !attachedFiles.some(file => !file.automatic)}
             onClick={() => {
               if (loading) {
-                abortRef.current = true;
+                flushStreamRef.current();
                 activeRunControllerRef.current?.abort();
                 const activeStreamID = streamRef.current?.streamId;
+                streamRef.current = null;
                 if (activeStreamID) void cancelChat(activeStreamID);
                 if (settings.provider === "cli") void stopCLI();
                 setLoading(false);
@@ -3577,14 +3732,12 @@ export function ChatPanel({
           )}
           <select
             value={settings.selectedRagSetting ?? ""}
-            disabled={loading || !supportsOnDemandRag(settings)}
+            disabled={loading}
             onChange={(event) => onSettingsChange({
               ...settings,
               selectedRagSetting: event.target.value || null,
             })}
-            title={supportsOnDemandRag(settings)
-              ? "RAG"
-              : "RAG search is unavailable for Antigravity CLI"}
+            title="RAG"
           >
             <option value="">Search: none</option>
             {Object.keys(settings.ragSettings).map((name) => (

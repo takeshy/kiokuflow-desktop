@@ -2,6 +2,7 @@ import type { ChatToolDefinition } from "../../lib/wailsBackend";
 import { ragSearchTool } from "../chatRagTool";
 
 export interface LiveFileAccess {
+  writeAccess?: boolean;
   fileAccess: boolean;
   discovery: boolean;
   ragEnabled: boolean;
@@ -62,6 +63,12 @@ export function liveToolDefinitions(
   return [
     ...(access.fileAccess ? workspaceReadTools : []),
     ...(access.fileAccess && access.discovery ? workspaceDiscoveryTools : []),
+    ...(access.writeAccess ? ["create_note", "append_to_note"].map(name => ({
+      name, description: name === "create_note" ? "Create a new Markdown note at the requested Workspace path."
+        : "Append to an existing Markdown note. Omit path to append to the open Workspace note.",
+      parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } },
+        required: name === "create_note" ? ["path", "content"] : ["content"] },
+    })) : []),
     ...(access.ragEnabled ? [ragSearchTool] : []),
   ];
 }

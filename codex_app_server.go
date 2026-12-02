@@ -422,7 +422,7 @@ func (a *App) chatCodexAppServer(request ChatRequest) (*ChatResult, error) {
 	if workingDirectory == "" {
 		return nil, fmt.Errorf("active Workspace is not configured")
 	}
-	cmd := exec.Command(invocation.Command, invocation.Args...)
+	cmd := exec.CommandContext(request.context(a.ctx), invocation.Command, invocation.Args...)
 	cmd.Dir = workingDirectory
 	cmd.Env = buildCLIEnvironment()
 	configureCLIProcess(cmd)
@@ -442,16 +442,12 @@ func (a *App) chatCodexAppServer(request ChatRequest) (*ChatResult, error) {
 		a.cliMu.Unlock()
 		return nil, fmt.Errorf("another CLI request is already running")
 	}
-	a.cliCmd = cmd
-	a.cliMu.Unlock()
 	if err := cmd.Start(); err != nil {
-		a.cliMu.Lock()
-		if a.cliCmd == cmd {
-			a.cliCmd = nil
-		}
 		a.cliMu.Unlock()
 		return nil, err
 	}
+	a.cliCmd = cmd
+	a.cliMu.Unlock()
 	defer func() {
 		_ = stdin.Close()
 		if cmd.Process != nil {
@@ -511,9 +507,21 @@ func (a *App) chatCodexAppServer(request ChatRequest) (*ChatResult, error) {
 	if strings.TrimSpace(prompt) == "" {
 		return nil, fmt.Errorf("Codex app-server requires a user message")
 	}
+	input := []map[string]any{{"type": "text", "text": prompt}}
+	messages := request.Messages
+	if request.CLISessionID != "" && len(messages) > 0 {
+		messages = messages[len(messages)-1:]
+	}
+	for _, message := range messages {
+		for _, file := range message.Attachments {
+			if strings.HasPrefix(file.MimeType, "image/") && file.Data != "" {
+				input = append(input, map[string]any{"type": "image", "url": "data:" + file.MimeType + ";base64," + file.Data})
+			}
+		}
+	}
 	turnParams := map[string]any{
 		"threadId":       threadID,
-		"input":          []map[string]any{{"type": "text", "text": prompt}},
+		"input":          input,
 		"cwd":            workingDirectory,
 		"approvalPolicy": "never",
 		"sandboxPolicy":  map[string]any{"type": "readOnly"},

@@ -21,15 +21,18 @@ import (
 )
 
 type ChatMessage struct {
+	Thinking    string           `json:"thinking,omitempty"`
 	Role        string           `json:"role"`
 	Content     string           `json:"content"`
 	Attachments []ChatAttachment `json:"attachments,omitempty"`
 }
 
 type ChatAttachment struct {
-	Name     string `json:"name"`
-	MimeType string `json:"mimeType"`
-	Data     string `json:"data"`
+	// CLI print chat keeps plain-text snapshots separate to budget replay by file.
+	Text     *string `json:"text,omitempty"`
+	Name     string  `json:"name"`
+	MimeType string  `json:"mimeType"`
+	Data     string  `json:"data"`
 }
 
 type ChatRequest struct {
@@ -787,7 +790,11 @@ func (a *App) chatOpenAI(request ChatRequest) (*ChatResult, error) {
 		messages = append(messages, openAIMessage{Role: "system", Content: request.SystemPrompt})
 	}
 	for _, message := range request.Messages {
-		messages = append(messages, openAIMessage{Role: message.Role, Content: openAIMessageContent(message)})
+		content := openAIMessageContent(message)
+		if endpointHost == "api.mistral.ai" && message.Role == "assistant" {
+			content = mistralReplyContent(message.Content, message.Thinking)
+		}
+		messages = append(messages, openAIMessage{Role: message.Role, Content: content})
 	}
 	toolsUsed := []string{}
 	thinkingUsed := []string{}
@@ -827,9 +834,9 @@ func (a *App) chatOpenAI(request ChatRequest) (*ChatResult, error) {
 				} `json:"usage"`
 				Choices []struct {
 					Delta struct {
-						Content          string `json:"content"`
-						ReasoningContent string `json:"reasoning_content"`
-						Reasoning        string `json:"reasoning"`
+						Content          json.RawMessage `json:"content"`
+						ReasoningContent string          `json:"reasoning_content"`
+						Reasoning        string          `json:"reasoning"`
 						ToolCalls        []struct {
 							Index    int    `json:"index"`
 							ID       string `json:"id"`
@@ -853,11 +860,15 @@ func (a *App) chatOpenAI(request ChatRequest) (*ChatResult, error) {
 				return nil
 			}
 			delta := chunk.Choices[0].Delta
-			if delta.Content != "" {
-				content.WriteString(delta.Content)
-				a.emitChatStream(request, "text", delta.Content, "")
+			reply, thought, err := compatibleDeltaContent(delta.Content)
+			if err != nil {
+				return err
 			}
-			thought := delta.ReasoningContent + delta.Reasoning
+			if reply != "" {
+				content.WriteString(reply)
+				a.emitChatStream(request, "text", reply, "")
+			}
+			thought += delta.ReasoningContent + delta.Reasoning
 			if thought != "" {
 				reasoning.WriteString(thought)
 				a.emitChatStream(request, "thinking", thought, "")
@@ -878,6 +889,9 @@ func (a *App) chatOpenAI(request ChatRequest) (*ChatResult, error) {
 			}
 			return nil
 		}); err != nil {
+			if iteration == 0 && len(tools) > 0 && toolSupportRejection.MatchString(err.Error()) {
+				return nil, fmt.Errorf("model rejected function calling: %w", err)
+			}
 			return nil, err
 		}
 		assistant.Content = content.String()
@@ -887,6 +901,10 @@ func (a *App) chatOpenAI(request ChatRequest) (*ChatResult, error) {
 		}
 		if len(assistant.ToolCalls) == 0 {
 			return &ChatResult{Content: contentString(assistant.Content), ToolsUsed: toolsUsed, Thinking: strings.Join(thinkingUsed, "\n\n"), Usage: usage}, nil
+		}
+		if endpointHost == "api.mistral.ai" {
+			assistant.Content = mistralReplyContent(content.String(), reasoning.String())
+			assistant.ReasoningContent = nil
 		}
 		messages = append(messages, assistant)
 		roundAttachments := []ChatAttachment{}
@@ -898,7 +916,7 @@ func (a *App) chatOpenAI(request ChatRequest) (*ChatResult, error) {
 				result = map[string]any{"success": false, "error": err.Error()}
 			}
 			if pending != nil {
-				return &ChatResult{Content: contentString(assistant.Content), PendingAction: pending, ToolsUsed: toolsUsed, Thinking: strings.Join(thinkingUsed, "\n\n"), Usage: usage}, nil
+				return &ChatResult{Content: content.String(), PendingAction: pending, ToolsUsed: toolsUsed, Thinking: strings.Join(thinkingUsed, "\n\n"), Usage: usage}, nil
 			}
 			encoded, _ := json.Marshal(result)
 			messages = append(messages, openAIMessage{Role: "tool", Content: string(encoded), ToolCallID: call.ID})
@@ -914,6 +932,51 @@ func (a *App) chatOpenAI(request ChatRequest) (*ChatResult, error) {
 		}
 	}
 	return nil, fmt.Errorf("tool iteration limit exceeded")
+}
+
+var toolSupportRejection = regexp.MustCompile(`(?is)^provider returned (400|422):.*(?:does not support tools|tools? (?:are |is )?(?:not supported|unsupported)|unsupported (?:tool|function calling)|does not support function calling)`)
+
+func mistralReplyContent(text, thought string) any {
+	if thought == "" {
+		return text
+	}
+	parts := []map[string]any{{"type": "thinking", "thinking": []map[string]string{{"type": "text", "text": thought}}}}
+	if text != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": text})
+	}
+	return parts
+}
+
+func compatibleDeltaContent(raw json.RawMessage) (string, string, error) {
+	if len(raw) == 0 {
+		return "", "", nil
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return text, "", nil
+	}
+	var blocks []struct {
+		Type     string
+		Text     string
+		Thinking []struct{ Type, Text string }
+	}
+	if err := json.Unmarshal(raw, &blocks); err != nil {
+		return "", "", err
+	}
+	var reply, thought strings.Builder
+	for _, block := range blocks {
+		switch block.Type {
+		case "text":
+			reply.WriteString(block.Text)
+		case "thinking":
+			for _, item := range block.Thinking {
+				if item.Type == "text" {
+					thought.WriteString(item.Text)
+				}
+			}
+		}
+	}
+	return reply.String(), thought.String(), nil
 }
 
 func compatibleChatHeaders(endpoint, workspace, conversation string) map[string]string {
@@ -1294,6 +1357,9 @@ func (a *App) executeChatTool(request ChatRequest, name, arguments string, deliv
 		return nil, nil, fmt.Errorf("tool %s is not available in the current Workspace access mode", name)
 	}
 	if name == "get_workflow_spec" {
+		if !customToolRegistered(request, name) {
+			return nil, nil, fmt.Errorf("tool %s is unavailable for this message", name)
+		}
 		args := map[string]any{}
 		if strings.TrimSpace(arguments) != "" {
 			if err := json.Unmarshal([]byte(arguments), &args); err != nil {

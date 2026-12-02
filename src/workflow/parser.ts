@@ -99,6 +99,7 @@ const workflowYamlKeys = new Set([
   "tool",
   "saveStderrTo",
   "saveExitCodeTo",
+  "decisionType", "criteria", "branches", "questions", "threshold",
   "systemPrompt",
   "metadata",
   "text",
@@ -363,7 +364,10 @@ export function parseWorkflowFromMarkdown(markdown: string): Workflow {
     indexes.set(normalizeWorkflowValue(raw?.id) || `node-${index + 1}`, index)
   );
   const edge = (from: string, to: string, label?: WorkflowEdge["label"]) => {
-    if (to === "end" || terminalNodeIds.has(to)) return;
+    if (to === "end" || terminalNodeIds.has(to)) {
+      if (workflow.nodes.get(from)?.properties.decisionType === "choice") workflow.edges.push({ from, to: "end", label });
+      return;
+    }
     if (!ids.has(to)) {
       throw new Error(`Invalid edge reference: ${from} -> ${to}`);
     }
@@ -382,7 +386,10 @@ export function parseWorkflowFromMarkdown(markdown: string): Workflow {
     const id = normalizeWorkflowValue(raw?.id) || `node-${index + 1}`;
     const node = workflow.nodes.get(id);
     if (!node) return;
-    if (node.type === "if" || node.type === "while") {
+    if (node.type === "decision" && node.properties.decisionType === "choice") {
+      const branches = decisionBranches(node);
+      for (const [choice, target] of Object.entries(branches)) edge(id, target, choice);
+    } else if (node.type === "if" || node.type === "while" || (node.type === "decision" && node.properties.decisionType !== "batch")) {
       const trueNext = normalizeWorkflowValue(raw.trueNext);
       const falseNext = normalizeWorkflowValue(raw.falseNext);
       if (!trueNext) {
@@ -414,14 +421,23 @@ export function parseWorkflowFromMarkdown(markdown: string): Workflow {
 export function nextWorkflowNode(
   workflow: Workflow,
   nodeId: string,
-  condition?: boolean,
+  condition?: boolean | string,
 ): string | null {
   const node = workflow.nodes.get(nodeId);
   const outgoing = workflow.edges.filter((item) => item.from === nodeId);
-  if (node?.type === "if" || node?.type === "while") {
-    return outgoing.find((item) =>
-      item.label === (condition ? "true" : "false")
-    )?.to ?? null;
+  if (node?.type === "if" || node?.type === "while" || (node?.type === "decision" && node.properties.decisionType !== "batch")) {
+    const target = outgoing.find(item => item.label === String(condition))?.to;
+    return target === "end" ? null : target ?? null;
   }
   return outgoing[0]?.to ?? null;
+}
+
+
+export function decisionBranches(node: WorkflowNode): Record<string, string> {
+  const value: unknown = JSON.parse(node.properties.branches || "{}");
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+    !Object.entries(value).every(([key, target]) => key && typeof target === "string" && target.trim())) {
+    throw new Error("Choice branches must map choice names to node IDs.");
+  }
+  return value as Record<string, string>;
 }

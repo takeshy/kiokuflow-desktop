@@ -34,8 +34,8 @@ test("skill prompt includes instructions, IDs and input variables", () => {
   assertEquals(prompt.includes("Check tests before approval."), true);
 });
 
-test("built-in agent skills include the four migrated skill families", () => {
-  assertEquals(getBuiltinSkillMetadata().map((skill) => skill.name), ["markdown", "json-canvas", "base", "dashboard"]);
+test("built-in agent skills include the Workspace skill families", () => {
+  assertEquals(getBuiltinSkillMetadata().map((skill) => skill.name), ["markdown", "json-canvas", "base", "dashboard", "skill-creator"]);
   const markdownSkill = loadBuiltinSkill("__builtin__/markdown");
   assertEquals(markdownSkill?.instructions.includes("Extended Markdown"), true);
   assertEquals((markdownSkill?.references.length ?? 0) > 0, true);
@@ -93,4 +93,11 @@ test("manual workflow edits synchronize skill capability input variables", () =>
   const parsed = parseWorkspaceSkill("skills/reporter/SKILL.md", updated || "");
   assertEquals(parsed?.workflows[0].inputVariables, ["audience", "topic"]);
   assertEquals(updated?.includes("Use the workflow."), true);
+});
+
+test("dot-folder skills accept relative prompt files and reject traversal", () => {
+  const promptFile = (path: string) => parseWorkspaceSkill(".skills/profile/SKILL.md",
+    `---\nname: profile\nsystemPrompt: ${path}\n---\nStyle`)?.systemPromptFile;
+  assertEquals(promptFile("./prompts/style.md"), "prompts/style.md");
+  assertEquals(promptFile("../secret.md"), undefined);
 });
