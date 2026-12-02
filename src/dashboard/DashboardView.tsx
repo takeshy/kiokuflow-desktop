@@ -40,6 +40,7 @@ import {
 import { useI18n } from "../i18n/context";
 import { epubToHtml, isEpubFileName } from "../lib/epub";
 import { FileWidgetBody } from "./FileWidgetBody";
+import { CopyMarkdownButton } from "../components/CopyMarkdownButton";
 import {
   hasWailsBackend,
   listWorkspaceFiles,
@@ -3033,6 +3034,13 @@ export function DashboardView({
                               );
                             })}
                           </div>
+                        )}
+                        {fileIsMarkdown && (
+                          <CopyMarkdownButton
+                            key={fileReadPathFromConfig(widget.config) || widgetFileName}
+                            content={widgetFilePath && typeof widget.config.content !== "string"
+                              ? undefined : widgetContent}
+                          />
                         )}
                         {canAdjustView && (
                           <div className="widget-font-group">

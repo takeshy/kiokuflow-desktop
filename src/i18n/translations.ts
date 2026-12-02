@@ -309,6 +309,8 @@ export interface TranslationStrings {
   "widget.close": string;
   "widget.more": string;
   "widget.memoTimeline": string;
+  "widget.copyAll": string;
+  "widget.copyMarkdown": string;
   "widget.externalEditor": string;
   "widget.externalEditorOpen": string;
   "widget.openLocalFirst": string;
@@ -859,6 +861,8 @@ const en: TranslationStrings = {
   "widget.close": "Close",
   "widget.more": "More",
   "widget.memoTimeline": "Memo timeline",
+  "widget.copyAll": "Copy all",
+  "widget.copyMarkdown": "Copy full Markdown",
   "widget.externalEditor": "External editor",
   "widget.externalEditorOpen": "Open in external editor",
   "widget.openLocalFirst": "Open a local file first",
@@ -1401,6 +1405,8 @@ const ja: TranslationStrings = {
   "widget.close": "閉じる",
   "widget.more": "その他",
   "widget.memoTimeline": "メモタイムライン",
+  "widget.copyAll": "全文コピー",
+  "widget.copyMarkdown": "Markdown全文をコピー",
   "widget.externalEditor": "外部エディタ",
   "widget.externalEditorOpen": "外部エディタで開く",
   "widget.openLocalFirst": "先にローカルファイルを開いてください",

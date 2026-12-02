@@ -44,7 +44,7 @@ MCP Server、Agent Skill、OKF bundle、PluginとAIをフルで活用できる�
 ## できること
 
 - **普段使いのMarkdownアプリにする。**
-  `.md`へ関連付け、ExplorerやFinderからすぐ開き、Preview、WYSIWYG、Rawを切り替えて編集できます。
+  `.md`へ関連付け、ExplorerやFinderからすぐ開き、Preview、WYSIWYG、Rawを切り替えて編集できます。**全文コピー**で、フロントマターや未保存の編集を含む Markdown 原文をコピーできます。
 - **書いた場所を忘れたメモを意味で探す。** Markdown、text、PDF、対応mediaをLocal
   RAGへ索引し、ファイル名や保存場所を思い出せなくても検索できます。
 - **雑なメモをAIに整えてもらう。**

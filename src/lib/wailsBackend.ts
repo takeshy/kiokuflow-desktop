@@ -689,6 +689,7 @@ interface WailsAppApi {
 }
 
 interface WailsRuntimeApi {
+  ClipboardSetText?: (text: string) => Promise<void>;
   OnFileDrop: (
     callback: (x: number, y: number, paths: string[]) => void,
     useDropTarget?: boolean,

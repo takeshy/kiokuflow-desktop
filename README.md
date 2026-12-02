@@ -63,7 +63,7 @@ Agent Skills, OKF bundles, and Plugins.
 
 - **Use it as your default Markdown app.** Associate `.md` files with kiokuflow-desktop,
   open them quickly from Explorer or Finder, and switch between Preview,
-  WYSIWYG, and Raw editing.
+  WYSIWYG, and Raw editing. **Copy all** copies the current Markdown, including frontmatter and unsaved edits.
 - **Find notes by meaning.** Build a local RAG index over Markdown, text, PDF,
   and supported media instead of relying on filenames or remembering where a
   note was written.

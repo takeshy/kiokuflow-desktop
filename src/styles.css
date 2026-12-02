@@ -11178,6 +11178,18 @@ body.resizing-modal {
   opacity: 0.45;
 }
 
+.widget-copy-label {
+  display: none;
+}
+
+.widget-copy-feedback {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .widget-header-button:hover,
 .widget-icon-button:hover,
 .widget-header-button.active {
@@ -13336,6 +13348,16 @@ body.resizing-modal {
 }
 
 @container (min-width: 920px) {
+  .widget-copy-markdown {
+    width: auto;
+    gap: 4px;
+    padding-inline: 8px;
+  }
+
+  .widget-copy-label {
+    display: inline;
+  }
+
   .widget-font-group,
   .widget-action-group {
     display: flex;
