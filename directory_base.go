@@ -336,7 +336,7 @@ func (a *App) ListWorkspaceDirectoryEntries(path string) ([]DirectoryFileEntry, 
 			return walkErr
 		}
 		if entry.IsDir() {
-			if current != target && (entry.Name() == ".git" || entry.Name() == ".llm-hub" || entry.Name() == "node_modules") {
+			if current != target && excludedInventoryDirectory(entry.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -509,7 +509,7 @@ func buildFileTree(base, dir string) ([]FileTreeNode, error) {
 	for _, entry := range entries {
 		// Workspace metadata and VCS internals are intentionally hidden from
 		// the everyday file tree and LLM-facing list operation.
-		if entry.Name() == ".git" || entry.Name() == ".llm-hub" || entry.Name() == "node_modules" {
+		if excludedInventoryDirectory(entry.Name()) {
 			continue
 		}
 		absolute := filepath.Join(dir, entry.Name())
@@ -709,7 +709,7 @@ func searchFilesInBase(base, query string, limit int) ([]FileSearchResult, error
 			return walkErr
 		}
 		if entry.IsDir() {
-			if path != base && (entry.Name() == ".git" || entry.Name() == ".llm-hub" || entry.Name() == "node_modules") {
+			if path != base && excludedInventoryDirectory(entry.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -776,6 +776,10 @@ func (a *App) FileInventory() ([]DirectoryFileEntry, error) {
 	return result, nil
 }
 
+func excludedInventoryDirectory(name string) bool {
+	return name == ".git" || name == ".llm-hub" || name == "node_modules"
+}
+
 func fileInventoryForBase(base string) ([]DirectoryFileEntry, error) {
 	if base == "" {
 		return []DirectoryFileEntry{}, nil
@@ -786,7 +790,7 @@ func fileInventoryForBase(base string) ([]DirectoryFileEntry, error) {
 			return walkErr
 		}
 		if entry.IsDir() {
-			if path != base && (entry.Name() == ".git" || entry.Name() == ".llm-hub" || entry.Name() == "node_modules") {
+			if path != base && excludedInventoryDirectory(entry.Name()) {
 				return filepath.SkipDir
 			}
 			return nil

@@ -26,6 +26,7 @@ import (
 const (
 	defaultGeminiEmbeddingModel = "gemini-embedding-2-preview"
 	geminiEmbeddingBaseURL      = "https://generativelanguage.googleapis.com/v1beta/models"
+	maxRAGChunksPerFile         = 400
 	embeddingBatchSize          = 32
 	maxChangedFilesPerSync      = 50
 	openRouterDecisionsURL      = "https://openrouter.ai/api/alpha/decisions"
@@ -159,6 +160,7 @@ type ragFile struct {
 	absolute    string
 	content     string
 	data        []byte
+	chunks      []string
 	pdfPages    [][]byte
 	mimeType    string
 	contentType string
@@ -239,19 +241,45 @@ func (a *App) SyncRAG(request RAGSyncRequest) (*RAGSyncResult, error) {
 		}
 	}
 	deferred := 0
-	if len(changed) > maxChangedFilesPerSync {
-		deferred = len(changed) - maxChangedFilesPerSync
-		for _, file := range changed[maxChangedFilesPerSync:] {
+	validChanges := 0
+	examined := 0
+	changedPaths := make(map[string]bool, len(changed))
+	for i := range changed {
+		file := &changed[i]
+		if validChanges >= maxChangedFilesPerSync {
+			deferred++
 			if index.FileChecksums[file.path] != "" {
 				kept[file.path] = true
 			}
+			continue
 		}
-		changed = changed[:maxChangedFilesPerSync]
+		examined++
+		if file.mimeType == "application/pdf" {
+			count, err := pdfsplit.PageCount(file.data)
+			switch {
+			case err != nil:
+				file.extractErr = err
+			case count > maxRAGChunksPerFile:
+				file.extractErr = fmt.Errorf("PDF exceeds %d embedding chunks", maxRAGChunksPerFile)
+			default:
+				file.pdfPages, file.extractErr = pdfsplit.SplitBytes(file.data)
+			}
+		} else if file.mimeType == "" && file.extractErr == nil {
+			file.chunks = chunkRAGText(file.content, setting.ChunkSize, setting.ChunkOverlap)
+			if len(file.chunks) > maxRAGChunksPerFile {
+				file.extractErr = fmt.Errorf("document exceeds %d embedding chunks", maxRAGChunksPerFile)
+			}
+		}
+		if file.extractErr != nil {
+			if index.FileChecksums[file.path] != "" {
+				kept[file.path] = true
+			}
+		} else {
+			validChanges++
+			changedPaths[file.path] = true
+		}
 	}
-	changedPaths := make(map[string]bool, len(changed))
-	for _, file := range changed {
-		changedPaths[file.path] = true
-	}
+	changed = changed[:examined]
 	removed := 0
 	for path := range index.FileChecksums {
 		if !currentPaths[path] || changedPaths[path] {
@@ -289,7 +317,6 @@ func (a *App) SyncRAG(request RAGSyncRequest) (*RAGSyncResult, error) {
 		a.emitRAGSyncProgress(RAGSyncProgress{Name: request.Name, Processed: fileIndex + 1, Total: len(changed), FilePath: file.path})
 		if file.extractErr != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", file.path, file.extractErr))
-			newChecksums[file.path] = file.checksum
 			continue
 		}
 		if file.contentType == "pdf" && len(file.pdfPages) > 0 {
@@ -346,7 +373,7 @@ func (a *App) SyncRAG(request RAGSyncRequest) (*RAGSyncResult, error) {
 			result.Embedded++
 			continue
 		}
-		chunks := chunkRAGText(file.content, setting.ChunkSize, setting.ChunkOverlap)
+		chunks := file.chunks
 		if len(chunks) == 0 {
 			newChecksums[file.path] = file.checksum
 			continue
@@ -733,7 +760,7 @@ func (a *App) ragFiles(setting RAGSetting) ([]ragFile, error) {
 			return walkErr
 		}
 		if entry.IsDir() {
-			if path != base && (entry.Name() == ".git" || entry.Name() == ".llm-hub" || entry.Name() == "node_modules") {
+			if path != base && excludedInventoryDirectory(entry.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -762,7 +789,6 @@ func (a *App) ragFiles(setting RAGSetting) ([]ragFile, error) {
 			file.data = data
 			file.mimeType = mimeTypes[extension]
 			file.contentType = "pdf"
-			file.pdfPages, file.extractErr = pdfsplit.SplitBytes(data)
 		} else if geminiMultimodal && mimeTypes[extension] != "" {
 			file.data = data
 			file.mimeType = mimeTypes[extension]
@@ -772,6 +798,7 @@ func (a *App) ragFiles(setting RAGSetting) ([]ragFile, error) {
 			file.content, file.extractErr = extractRAGPDFText(path)
 		} else {
 			if extension == "html" || extension == "htm" {
+				file.checksum = "visible-html-v2:" + file.checksum
 				file.content = ragHTMLText(data)
 			} else {
 				file.content = string(data)
@@ -793,6 +820,11 @@ func ragHTMLText(data []byte) string {
 	var visit func(*html.Node)
 	visit = func(n *html.Node) {
 		if n.Type == html.ElementNode {
+			for _, attr := range n.Attr {
+				if attr.Namespace == "" && attr.Key == "hidden" {
+					return
+				}
+			}
 			switch n.Data {
 			case "script", "style", "head", "template", "noscript":
 				return

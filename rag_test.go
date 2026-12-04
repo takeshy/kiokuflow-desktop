@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -301,6 +302,39 @@ func TestRAGSyncAndSemanticSearch(t *testing.T) {
 	if secondSync.Embedded != 0 || secondSync.Skipped != 3 {
 		t.Fatalf("incremental sync did not skip unchanged files: %#v", secondSync)
 	}
+	// An existing HTML index must also drop text when a subtree becomes hidden.
+	if err := app.WriteWorkspaceFile("notes/readme.html", "<p>old passage</p>"); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := app.SyncRAG(RAGSyncRequest{Name: "Default", Setting: setting}); err != nil || result.Embedded != 1 {
+		t.Fatalf("visible HTML: %#v, %v", result, err)
+	}
+	hidden := "<div HIDDEN='false'><p>old passage</p></div>"
+	if err := app.WriteWorkspaceFile("notes/readme.html", hidden); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the previous extractor already indexing this exact file.
+	index, vectors, err := app.loadRAG("Default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	index.FileChecksums["notes/readme.html"] = fmt.Sprintf("%x", sha256.Sum256([]byte(hidden)))
+	if err := app.saveRAG("Default", index, vectors); err != nil {
+		t.Fatal(err)
+	}
+	result, err := app.SyncRAG(RAGSyncRequest{Name: "Default", Setting: setting})
+	if err != nil || result.Embedded != 0 || result.ChunkCount != 3 {
+		t.Fatalf("hidden HTML: %#v, %v", result, err)
+	}
+	files, err := app.GetRAGIndexedFiles("Default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if file.FilePath == "notes/readme.html" && file.Chunks > 0 {
+			t.Fatal("hidden passage remains in index")
+		}
+	}
 }
 
 func TestCancelRAGSync(t *testing.T) {
@@ -472,5 +506,25 @@ func TestRAGIndexesVisibleHTML(t *testing.T) {
 	got := ragHTMLText([]byte(`<html><head><title>Hidden</title></head><body><p>One &amp; <b>two</b></p><script>hidden()</script><style>.hidden{}</style><p>Three</p></body></html>`))
 	if strings.Join(strings.Fields(got), " ") != "One & two Three" {
 		t.Fatalf("HTML text = %q", got)
+	}
+}
+
+func TestRAGOversizedPDFSkipsEmbedding(t *testing.T) {
+	workspace := canonicalTestPath(t, t.TempDir())
+	app := NewApp()
+	app.workspaceState = testWorkspaceState(t, workspace)
+	app.workspaceConfigDir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(workspace, "large.pdf"), buildTextPDF(t, make([]string, maxRAGChunksPerFile+1)...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	previous := ragHTTPClient
+	defer func() { ragHTTPClient = previous }()
+	ragHTTPClient = &http.Client{Transport: ragRoundTripper(func(*http.Request) (*http.Response, error) {
+		t.Fatal("attempted to embed an oversized PDF")
+		return nil, nil
+	})}
+	result, err := app.SyncRAG(RAGSyncRequest{Name: "PDF", Setting: RAGSetting{EmbeddingProvider: "gemini", EmbeddingModel: "gemini-embedding-2", EmbeddingAPIKey: "test", IndexMultimodal: true}})
+	if err != nil || len(result.Errors) != 1 || !strings.Contains(result.Errors[0], "400") || result.Embedded != 0 {
+		t.Fatalf("result=%#v err=%v", result, err)
 	}
 }
