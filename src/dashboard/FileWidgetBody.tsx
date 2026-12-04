@@ -2185,9 +2185,7 @@ export function FileWidgetBody({
             className="file-widget-wysiwyg-selection-root"
           >
             <FileWidgetWysiwygEditor
-              key={typeof widget.config.contentRevision === "number"
-                ? widget.config.contentRevision
-                : effectiveFilePath}
+              key={`${downloadPath}:${widget.config.contentRevision ?? ""}`}
               value={markdownBody}
               onImageChange={uploadMarkdownImage}
               workspaceSourcePath={storedFile?.scope === "workspace"

@@ -5,6 +5,7 @@ export function fileWidgetHydrationReady(
   directoryBase: string,
   workspaceBase: string,
 ): boolean {
+  if (scope === "absolute") return true;
   if (scope === "workspace") return !!workspaceBase;
   // Legacy persisted widgets without an explicit FileRef are Files-scoped.
   return !!directoryBase;

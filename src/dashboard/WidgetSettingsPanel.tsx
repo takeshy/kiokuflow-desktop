@@ -47,7 +47,7 @@ import {
 import { WidgetDialog } from "./WidgetDialog";
 import { BaseConfigEditor } from "./BaseConfigEditor";
 import { WorkspaceFolderPicker } from "./WorkspaceFolderPicker";
-import { fileRef, isFileRef } from "../lib/fileRef";
+import { type FileRef, fileRef, isFileRef } from "../lib/fileRef";
 import { useI18n } from "../i18n/context";
 
 function text(config: Record<string, unknown>, key: string): string {
@@ -397,6 +397,7 @@ export function WidgetSettingsPanel({
   chatSettings,
   directoryBase,
   filesBase,
+  onSelectFile,
   onChange,
   onTitleChange,
   onDelete,
@@ -408,6 +409,7 @@ export function WidgetSettingsPanel({
   chatSettings: ChatSettings;
   directoryBase: string;
   filesBase: string;
+  onSelectFile: (file: FileRef) => Promise<void>;
   onChange: (config: Record<string, unknown>) => void;
   onTitleChange: (title: string) => void;
   onDelete: () => void;
@@ -436,9 +438,6 @@ export function WidgetSettingsPanel({
     return configuredPath ? [configuredPath] : [];
   });
   const [filesLoading, setFilesLoading] = useState(true);
-  const [workspaceFilePaths, setWorkspaceFilePaths] = useState<Set<string>>(
-    () => new Set(),
-  );
   const [json, setJSON] = useState(() =>
     JSON.stringify(widget.config, null, 2)
   );
@@ -505,11 +504,8 @@ export function WidgetSettingsPanel({
         : ""
       : "";
     setFiles(configuredPath ? [configuredPath] : []);
-    setWorkspaceFilePaths(new Set());
     void listWorkspaceDirectoryFiles("").then((paths) => {
       if (cancelled) return;
-      const workspacePaths = new Set(paths);
-      setWorkspaceFilePaths(workspacePaths);
       setFiles((current) => [...new Set([...current, ...paths])].sort());
     }).catch(() => {}).finally(() => !cancelled && setFilesLoading(false));
     return () => {
@@ -634,6 +630,14 @@ export function WidgetSettingsPanel({
       </datalist>
     </label>
   );
+  const selectFile = async (file: FileRef) => {
+    setActionError("");
+    try {
+      await onSelectFile(file);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : String(error));
+    }
+  };
   const fileSelect = (
     key: string,
     placeholder: string,
@@ -656,10 +660,7 @@ export function WidgetSettingsPanel({
             key === "path" &&
             (widget.type === "file" || widget.type === "markdown")
           ) {
-            const scope = workspaceFilePaths.has(path)
-              ? "workspace"
-              : "absolute";
-            onChange({ ...widget.config, file: fileRef(scope, path) });
+            void selectFile(fileRef("workspace", path));
             return;
           }
           set(key, path);
@@ -677,19 +678,14 @@ export function WidgetSettingsPanel({
     while (files.includes(path)) path = `${stem} ${suffix++}.md`;
     await writeWorkspaceFile(path, `# ${stem}\n`);
     setFiles((current) => [...current, path]);
-    onChange({ ...widget.config, file: fileRef("workspace", path) });
+    await selectFile(fileRef("workspace", path));
     setNewFileName("");
     window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
   };
   const browseOutsideFile = async () => {
     const path = await selectLocalFilePath();
     if (!path) return;
-    onChange({
-      ...widget.config,
-      file: fileRef("absolute", path),
-      path: "",
-      filePath: "",
-    });
+    await selectFile(fileRef("absolute", path));
   };
   const fileImportPicker = (
     <>
@@ -976,6 +972,7 @@ export function WidgetSettingsPanel({
           )}
           {(widget.type === "file" || widget.type === "markdown") && (
             <div className="file-config-editor">
+              {actionError && <small className="error">{actionError}</small>}
               {text(widget.config, "path") || text(widget.config, "filePath")
                 ? (
                   <>

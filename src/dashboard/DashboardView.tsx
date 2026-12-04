@@ -761,6 +761,7 @@ export function DashboardView({
   const handledEqualizeLayoutRequestRef = useRef(0);
   const handledSplitWidgetRequestRef = useRef(0);
   const handledPluginWidgetRequestRef = useRef(0);
+  const settingsFileRequest = useRef(0);
   const hydratedFilePathsRef = useRef(new Set<string>());
   const hydratedDashboardPathRef = useRef(dashboardPath);
   hydratedDashboardPathRef.current = resetFileHydrationForDashboard(
@@ -931,6 +932,7 @@ export function DashboardView({
       widgetId: string,
       next: Record<string, unknown>,
       expectedFilePath?: string,
+      persistEdit = true,
     ) => {
       const widget = latestWidgetsRef.current.find((item) =>
         item.id === widgetId
@@ -964,7 +966,7 @@ export function DashboardView({
         recordRecentFile(nextFileName, nextContent, nextMode, nextFilePath);
       }
       if (
-        nextFilePath &&
+        persistEdit && nextFilePath &&
         shouldPersistFileWidgetText(nextFileName, previousContent, next.content)
       ) {
         const existing = fileSaveTimersRef.current.get(widgetId);
@@ -1585,6 +1587,7 @@ export function DashboardView({
           ...fileWidgetViewerState(extraConfig),
         },
         expectedFilePath,
+        false,
       );
       setActiveWidgetId(widgetId);
       revealGenericFileWidget(widgetId);
@@ -1664,8 +1667,8 @@ export function DashboardView({
         : null;
       if (!fileWidgetHydrationReady(
         storedFile?.scope,
-        directoryBase,
         workspaceBase,
+        directoryBase,
       )) return;
       const reloadBinaryFromDisk = isBinaryDocumentFileName(fileName);
       if (
@@ -3816,7 +3819,28 @@ export function DashboardView({
               chatSettings={chatSettings}
               directoryBase={directoryBase}
               filesBase={workspaceBase}
-              onChange={(config) => updateWidget({ ...widget, config })}
+              onSelectFile={async (file) => {
+                const request = ++settingsFileRequest.current;
+                const expectedPath = fileReadPathFromConfig(widget.config);
+                try {
+                  await flushFileWrites();
+                  const result = await readFileRef(file);
+                  if (request !== settingsFileRequest.current) return;
+                  if (!result) throw new Error(`Cannot read file: ${file.path}`);
+                  const opened = await resolveOpenedFile(file, result);
+                  if (!mountedRef.current || request !== settingsFileRequest.current) return;
+                  openFileInWidget(widget.id, opened.fileName, opened.content, readFileMode(opened.fileName),
+                    opened.filePath, opened.extraConfig, expectedPath);
+                } catch (error) {
+                  if (request === settingsFileRequest.current) throw error;
+                }
+              }}
+              onChange={(config) => {
+                if (fileReadPathFromConfig(config) !== fileReadPathFromConfig(widget.config)) {
+                  settingsFileRequest.current++;
+                }
+                updateWidget({ ...widget, config });
+              }}
               onTitleChange={(title) => updateWidget({ ...widget, title })}
               dashboardFileName={dashboardPath}
               onTypeChange={(type, config) =>

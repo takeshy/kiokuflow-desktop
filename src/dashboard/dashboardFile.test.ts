@@ -86,7 +86,7 @@ test("dashboard parser repairs duplicate widget IDs", () => {
   assertEquals(new Set(parsed.widgets.map((widget) => widget.id)).size, 2);
 });
 
-test("dashboard list discovers .dashboard files anywhere in the Workspace", async () => {
+test("dashboard list discovers workspace dashboards and skips current and legacy Drive conflict backups", async () => {
   const runtime = globalThis as unknown as { window?: unknown };
   const previous = runtime.window;
   runtime.window = {
@@ -95,6 +95,9 @@ test("dashboard list discovers .dashboard files anywhere in the Workspace", asyn
         App: {
           ListWorkspaceFiles: () =>
             Promise.resolve([
+              { path: "KiokuFlow/conflict-backups/Dashboards_home_20260826_102345_844-1.dashboard" },
+              { path: "GemiHub/conflict-backups/Dashboards_memo_20260826_102314_508-0.dashboard" },
+              { path: "Planning/Dashboards_home_copy.dashboard" },
               {
                 path: "Dashboards/home.dashboard",
                 size: 1,
@@ -126,6 +129,7 @@ test("dashboard list discovers .dashboard files anywhere in the Workspace", asyn
   };
   try {
     assertEquals((await listDashboardFiles()).map((file) => file.path), [
+      "Planning/Dashboards_home_copy.dashboard",
       "Dashboards/home.dashboard",
       "Planning/team.dashboard",
     ]);

@@ -207,6 +207,7 @@ export function widgetLabel(type: string): string {
 export async function listDashboardFiles(): Promise<DashboardFileEntry[]> {
   return (await listWorkspaceFiles()).filter((entry) =>
     entry.path.toLowerCase().endsWith(DASHBOARD_EXT) &&
+    !/^(?:KiokuFlow|GemiHub)\/conflict-backups\//i.test(entry.path) &&
     !/(?:^|\/)(?:trash|history)\//i.test(entry.path)
   )
     .map((entry) => ({
