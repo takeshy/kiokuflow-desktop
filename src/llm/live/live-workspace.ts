@@ -3,7 +3,8 @@ import {
   readLiveWorkspaceTool, writeLiveNote,
   searchRAG,
 } from "../../lib/wailsBackend";
-import { fileRef, fileRefBackendPath, fileRefFromBackendPath, type FileRef } from "../../lib/fileRef";
+import { appendWithEditorCheck } from "./live-note-editors";
+import { fileRefFromBackendPath, type FileRef } from "../../lib/fileRef";
 import { isEncryptedFile } from "../../lib/hybridEncryption";
 import {
   MAX_DYNAMIC_RAG_RESULTS,
@@ -65,9 +66,12 @@ export function createLiveWorkspaceRunner({
         requested.split("/").some(part => !part || part.startsWith("."))) throw new Error("Use a relative Workspace note path.");
       const path = /\.[^/]+$/.test(requested) ? requested.trim() : requested.trim() + ".md";
       if (!path || typeof args.content !== "string") throw new Error("A Markdown note and content are required.");
-      const saved = await writeLiveNote(workspace, name, path, args.content, active.toLowerCase() === path.toLowerCase() ? file?.content ?? null : null);
+      const content = args.content;
+      const write = (expected: string | null) => writeLiveNote(workspace, name, path, content, expected);
+      const saved = name === "append_to_note"
+        ? await appendWithEditorCheck(workspace, path, content, active === path ? file?.content ?? null : null, write)
+        : await write(null);
       window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
-      window.dispatchEvent(new CustomEvent("llm-hub:file-content-changed", { detail: { path: fileRefBackendPath(fileRef("workspace", saved)) } }));
       return { success: true, path: saved };
     }
     if (name === RAG_SEARCH_TOOL_NAME) {

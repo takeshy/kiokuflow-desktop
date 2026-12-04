@@ -196,6 +196,11 @@ export interface RAGIndexedFile {
 }
 
 export interface ChatMessage {
+  draftContent?: string;
+  commandFilePath?: string;
+  commandSkillPaths?: string[];
+  slashCommand?: import("../llm/settings").SlashCommand;
+  toolHistory?: string;
   id?: string;
   role: "user" | "assistant";
   content: string;
@@ -375,6 +380,7 @@ export interface PendingFileAction {
 }
 
 export interface ChatResult {
+  toolHistory?: string;
   content: string;
   pendingAction?: PendingFileAction;
   toolsUsed?: string[];

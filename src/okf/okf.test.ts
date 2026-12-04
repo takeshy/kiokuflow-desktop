@@ -14,7 +14,7 @@ const files = new Map<string, string>([
   ["Knowledge/product/concepts/widget.md", "---\ntitle: Widget\ntype: Concept\ndescription: The core object\ntags: object, core\n---\n# Widget\n\nA widget belongs to a project.\n\n- one\n- two"],
   ["Knowledge/product/concepts/index.md", "# Concepts"],
   ["Knowledge/product/log.md", "Internal release history that must not be injected."],
-  ["Knowledge/operations/index.md", "---\ntitle: Operations\n---\nOperations overview."],
+  ["Knowledge/operations/index.md", "---\ntitle: Operations\ndescription: Public description\n---\nOperations overview."],
 ]);
 
 const scope = globalThis as unknown as {
@@ -77,8 +77,8 @@ const fakeBuiltinDocs = [
 test("OKF discovers only top-level bundles and uses index titles", async () => {
   await withFakeBackend(async () => {
     assertEquals(await discoverOkfBundles("Knowledge"), [
-      { id: "operations", name: "Operations", description: "Operations overview." },
-      { id: "product", name: "Product Handbook", description: "Bundle overview." },
+      { id: "operations", name: "Operations", description: "Public description" },
+      { id: "product", name: "Product Handbook", description: "Product Handbook" },
     ]);
   });
 });

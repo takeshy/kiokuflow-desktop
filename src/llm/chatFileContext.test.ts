@@ -99,3 +99,10 @@ test("API replay keeps the latest turn whole and limits earlier attachments", ()
   assertEquals(request.content, "one");
   assertEquals(history[0].attachedFiles[0].content.length, 30);
 });
+
+test("provider requests keep tool results attached to their original assistant turn", () => {
+  const message = { role: "assistant" as const, content: "Done", toolHistory: "read_file (note.md): original text" };
+  for (const serialize of [chatMessageForRequest, cliPrintMessageForRequest]) {
+    assertEquals(JSON.parse(JSON.stringify(serialize(message))).toolHistory, message.toolHistory);
+  }
+});

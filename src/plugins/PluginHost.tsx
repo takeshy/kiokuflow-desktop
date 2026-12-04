@@ -164,6 +164,7 @@ export function PluginHost({
   speechToggleRequest,
   onSpeechToggleHandled,
   chatDraftRequest,
+  onChatDraftHandled,
   collapsed,
   settingsOpen,
   onCollapse,
@@ -190,6 +191,7 @@ export function PluginHost({
   speechToggleRequest: number | null;
   onSpeechToggleHandled: (id: number) => void;
   chatDraftRequest: { id: number; text: string };
+  onChatDraftHandled: (id: number) => void;
   collapsed: boolean;
   settingsOpen: boolean;
   onCollapse: () => void;
@@ -928,6 +930,7 @@ export function PluginHost({
                     onSettingsChange={onChatSettingsChange}
                     activeFile={activeFile}
                     draftRequest={chatDraftRequest}
+                    onDraftHandled={onChatDraftHandled}
                     speechToggleRequest={speechToggleRequest}
                     onSpeechToggleHandled={onSpeechToggleHandled}
                     externalAttachments={chatAttachmentRequest}

@@ -37,6 +37,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { flushSync } from "react-dom";
+import type { LiveNoteEditorCheck } from "../llm/live/live-note-editors";
 import { useI18n } from "../i18n/context";
 import { epubToHtml, isEpubFileName } from "../lib/epub";
 import { FileWidgetBody } from "./FileWidgetBody";
@@ -57,7 +59,7 @@ import {
 import type { EqualizeLayoutDirection, MarkdownMode } from "../App";
 import { SINGLE_DASHBOARD } from "./dashboardSession";
 import type { DashboardData, DashboardWidget, LayoutPos } from "./types";
-import { type ChatSettings, configuredChatProviders } from "../llm/settings";
+import type { ChatSettings } from "../llm/settings";
 import type { ActiveSelection } from "../llm/selection";
 import { WorkflowWidget } from "./WorkflowWidget";
 import {
@@ -783,7 +785,7 @@ export function DashboardView({
   const pendingFileWritesRef = useRef(
     new Map<string, PendingFileWrite>(),
   );
-  const inFlightFileWritesRef = useRef(new Set<Promise<void>>());
+  const inFlightFileWritesRef = useRef(new Map<Promise<void>, PendingFileWrite>());
   const latestWidgetsRef = useRef(data.widgets);
   latestWidgetsRef.current = data.widgets;
   const [navigationVersion, setNavigationVersion] = useState(0);
@@ -1010,7 +1012,7 @@ export function DashboardView({
               }),
             );
           });
-          inFlightFileWritesRef.current.add(writing);
+          inFlightFileWritesRef.current.set(writing, pendingWrite);
           void writing.catch((error) =>
             console.warn("Dashboard file widget save failed", error)
           ).finally(() => inFlightFileWritesRef.current.delete(writing));
@@ -1031,7 +1033,7 @@ export function DashboardView({
         await persistFileWidgetWrite(pending);
         if (pendingFileWritesRef.current.get(id) === pending) pendingFileWritesRef.current.delete(id);
       });
-      await Promise.all([...inFlightFileWritesRef.current, ...writes]);
+      await Promise.all([...inFlightFileWritesRef.current.keys(), ...writes]);
     } while (pendingFileWritesRef.current.size || inFlightFileWritesRef.current.size);
   }, []);
 
@@ -1721,6 +1723,51 @@ export function DashboardView({
 
   useEffect(() => {
     if (!hasWailsBackend()) return;
+    const checkLiveNote = (event: Event) => {
+      const check = (event as CustomEvent<LiveNoteEditorCheck>).detail;
+      const absolute = (base: string, path: string) => base.replace(/[\\/]$/, "") + "/" + path;
+      const target = absolute(check.workspace, check.path);
+      const matches = (file: FileRef) => sameFileReference(
+        file.scope === "absolute" ? file.path : absolute(file.scope === "workspace" ? directoryBase : workspaceBase, file.path),
+        target,
+      );
+      const writing = [...pendingFileWritesRef.current.values(), ...inFlightFileWritesRef.current.values()];
+      if (writing.some(write => matches(write.file))) {
+        event.preventDefault();
+        return;
+      }
+      for (const widget of latestWidgetsRef.current) {
+        const file = widget.config.file;
+        if (!isFileWidgetType(widget.type) || !isFileRef(file) || !matches(file)) continue;
+        const content = widget.config.content;
+        const element = document.querySelector<HTMLElement>(`[data-widget-id="${CSS.escape(widget.id)}"]`);
+        const wysiwyg = element?.querySelector(".wysiwyg-host");
+        if (typeof content !== "string" || widget.config.encrypted || element?.inert ||
+          (check.expected !== null && content !== check.expected) ||
+          (wysiwyg && !wysiwyg.dispatchEvent(new Event("llm-hub:check-editor-draft", { cancelable: true })))) {
+          event.preventDefault();
+          return;
+        }
+        check.expected = content;
+        if (element) element.inert = true;
+        check.release.push(appended => {
+          try {
+            if (appended === undefined || !mountedRef.current) return;
+            const separator = content && !content.endsWith("\n") && !appended.startsWith("\n") ? "\n" : "";
+            flushSync(() => onChange(current => ({
+              ...current,
+              widgets: current.widgets.map(item => item.id === widget.id &&
+                fileReadPathFromConfig(item.config) === fileReadPathFromConfig(widget.config) && item.config.content === content
+                ? { ...item, config: { ...item.config, content: content + separator + appended, contentRevision: Date.now() } }
+                : item),
+            })));
+          } finally {
+            if (element) element.inert = false;
+          }
+        });
+      }
+    };
+    window.addEventListener("llm-hub:check-live-note", checkLiveNote);
     const cancelPendingFileWrite = (event: Event) => {
       const path = (event as CustomEvent<{ path?: string }>).detail?.path || "";
       if (!path) return;
@@ -1773,6 +1820,7 @@ export function DashboardView({
     window.addEventListener("llm-hub:file-write-barrier", cancelPendingFileWrite);
     window.addEventListener("llm-hub:file-content-changed", reloadChangedFile);
     return () => {
+      window.removeEventListener("llm-hub:check-live-note", checkLiveNote);
       window.removeEventListener(
         "llm-hub:file-write-barrier",
         cancelPendingFileWrite,
@@ -1782,7 +1830,7 @@ export function DashboardView({
         reloadChangedFile,
       );
     };
-  }, [openFileInWidget, readKnownPath, resolveOpenedFile]);
+  }, [directoryBase, workspaceBase, onChange, openFileInWidget, readKnownPath, resolveOpenedFile]);
 
   useEffect(() => {
     if (previousWorkspaceBaseRef.current === workspaceBase) return;
@@ -3590,8 +3638,7 @@ export function DashboardView({
                         onNavigatePath={(path) =>
                           void navigateWidgetToPath(widget.id, path)}
                         onActivate={() => setActiveWidgetId(widget.id)}
-                        aiAvailable={aiEnabled &&
-                          configuredChatProviders(chatSettings).length > 0}
+                        aiAvailable={aiEnabled}
                         onAskAI={onAskAI}
                         onAskMemoAI={onAskMemoAI}
                         active={activeWidgetId === widget.id}

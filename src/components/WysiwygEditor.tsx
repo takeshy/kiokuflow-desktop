@@ -38,6 +38,15 @@ export function WysiwygEditor({
   workspaceSourcePath?: string;
 }) {
   const editor = useEditor({ enableInternalLinks: !!workspaceSourcePath });
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = host.current;
+    const check = (event: Event) => {
+      if (editor.getMarkdown() !== (receivedValueRef.current || "\n")) event.preventDefault();
+    };
+    root?.addEventListener("llm-hub:check-editor-draft", check);
+    return () => root?.removeEventListener("llm-hub:check-editor-draft", check);
+  }, [editor]);
   const patchedRef = useRef(false);
   const editingRef = useRef(false);
   const editorValueRef = useRef(value || "\n");
@@ -92,6 +101,7 @@ export function WysiwygEditor({
 
   return (
     <div
+      ref={host}
       className="wysiwyg-host"
       onFocusCapture={() => {
         editingRef.current = true;

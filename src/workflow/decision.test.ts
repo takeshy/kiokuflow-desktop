@@ -40,7 +40,7 @@ test("routing sends only visible context and adds only positively selected candi
   const call = mockDecisions({ candidate_0: { type: "choice", choice: "true" }, candidate_1: { type: "choice", choice: "false" } });
   const candidates = [{ kind: "skill", id: "notes", name: "Notes", description: "Organize notes" },
     { kind: "server", id: "other", name: "Other", description: "Weather" }] as const;
-  const message = { role: "user" as const, content: "Organize this", promptText: "hidden file contents",
+  const message = { role: "user" as const, content: "expanded private file text", draftContent: "/organize this", promptText: "hidden file contents",
     attachedFiles: [{ type: "text" as const, name: "file.md", path: "path/file.md", content: "private contents" }] };
   const signal = new AbortController().signal;
   expect(await chooseChatAdditions({ ...settings, chatRoutingEnabled: false }, [...candidates], [message], signal)).toEqual([]);
@@ -48,7 +48,8 @@ test("routing sends only visible context and adds only positively selected candi
   expect(await chooseChatAdditions(settings, [...candidates], [message], signal)).toEqual([candidates[0]]);
   const request = JSON.stringify(call.mock.calls);
   expect(request).toContain("file.md");
-  expect(request).not.toMatch(/hidden file contents|private contents|path\/file/);
+  expect(request).toContain("/organize this");
+  expect(request).not.toMatch(/expanded private file text|hidden file contents|private contents|path\/file/);
 });
 
 test.each([
@@ -63,4 +64,17 @@ test.each([
   expect(run.status).toBe("error");
   expect(run.error).toContain(message);
   expect(call).not.toHaveBeenCalled();
+});
+
+test("routing bounds the validated catalog and maps selections to their original candidates", async () => {
+  const candidates = Array.from({length: 205}, (_, i) => ({
+    kind: "skill" as const, id: String(i), name: "Skill " + i, description: "Public metadata",
+  }));
+  Object.assign(candidates[0], { description: true });
+  const answers = Object.fromEntries(Array.from({length: 200}, (_, i) => [
+    "candidate_" + i, {type: "choice", choice: i === 199 ? "true" : "false"},
+  ]));
+  const call = mockDecisions(answers);
+  expect(await chooseChatAdditions(settings, candidates, [], new AbortController().signal)).toEqual([candidates[200]]);
+  expect(JSON.stringify(call.mock.calls)).not.toMatch(/Skill 201|candidate_200/);
 });

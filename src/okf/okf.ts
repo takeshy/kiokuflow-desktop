@@ -121,10 +121,9 @@ export async function discoverOkfBundles(root: string): Promise<OkfBundle[]> {
     let name = id.split("/").pop() || rootBasename(normalizedRoot);
     const file = await readWorkspaceFile(`${normalizedRoot}/${indexPath}`);
     if (file) {
-      const { frontmatter, body } = parseFrontmatter(file.content);
-      const title = asString(frontmatter.title);
-      description = (asString(frontmatter.description) || body).slice(0, 500);
-      if (title) name = title;
+      const { frontmatter } = parseFrontmatter(file.content);
+      name = asString(frontmatter.title) || name;
+      description = (asString(frontmatter.description) || name).slice(0, 500);
     }
     return { id, name, description };
   }));

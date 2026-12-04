@@ -977,3 +977,44 @@ func TestMistralChatTypedThinkingAndAttachmentReplay(t *testing.T) {
 		t.Fatalf("result: %#v, err: %v", result, err)
 	}
 }
+
+func TestChatReplaysRetainedGeminiToolResult(t *testing.T) {
+	workspace := canonicalTestPath(t, t.TempDir())
+	app := NewApp()
+	app.workspaceState = testWorkspaceState(t, workspace)
+	if err := os.WriteFile(filepath.Join(workspace, "note.md"), []byte("orchard inventory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	previous := chatHTTPClient
+	defer func() { chatHTTPClient = previous }()
+	var bodies []string
+	chatHTTPClient = &http.Client{Transport: chatRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(body))
+		part := `{"text":"done"}`
+		if len(bodies) == 1 {
+			part = `{"functionCall":{"name":"read_file","args":{"path":"note.md"}}}`
+		}
+		response := "data: " + `{"candidates":[{"content":{"role":"model","parts":[` + part + `]}}]}` + "\n"
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(response))}, nil
+	})}
+	request := ChatRequest{Provider: "gemini", Endpoint: "https://gemini.test/v1beta", Model: "gemini-test", APIKey: "test", FileToolMode: "readOnly", EnableFileTools: true, Messages: []ChatMessage{{Role: "user", Content: "Read the note"}}}
+	first, err := app.Chat(request)
+	if err != nil || first == nil || !strings.Contains(first.ToolHistory, "orchard inventory") {
+		t.Fatalf("tool history = %#v, err = %v", first, err)
+	}
+	request.Messages = []ChatMessage{{Role: "assistant", Content: first.Content, ToolHistory: first.ToolHistory}, {Role: "user", Content: "What was in the note?"}}
+	if _, err := app.Chat(request); err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 3 || !strings.Contains(bodies[2], "read_file (note.md)") || !strings.Contains(bodies[2], "orchard inventory") {
+		t.Fatalf("unexpected replay request: %s", bodies[len(bodies)-1])
+	}
+	request.Messages = request.Messages[1:]
+	if _, err := app.Chat(request); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(bodies[3], "orchard inventory") {
+		t.Fatal("omitted history was replayed")
+	}
+}

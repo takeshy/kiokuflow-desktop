@@ -529,6 +529,7 @@ export function ChatPanel({
   onSettingsChange,
   activeFile,
   draftRequest,
+  onDraftHandled,
   speechToggleRequest,
   onSpeechToggleHandled,
   externalAttachments,
@@ -544,6 +545,7 @@ export function ChatPanel({
   onSettingsChange: (settings: ChatSettings) => void;
   activeFile: { path: string; content: string; file?: FileRef } | null;
   draftRequest?: { id: number; text: string };
+  onDraftHandled?: (id: number) => void;
   speechToggleRequest?: number | null;
   onSpeechToggleHandled?: (id: number) => void;
   externalAttachments?: {
@@ -565,7 +567,8 @@ export function ChatPanel({
   >("idle");
   const savedNotePathsRef = useRef(new Map<string, string>());
   const { t, language } = useI18n();
-  const forkDraft = useRef<{ session: string; files: AttachedFile[]; missing: boolean } | null>(null);
+  const forkDraft = useRef<{ session: string; files: AttachedFile[]; missing: boolean; legacyCommand: boolean } | null>(null);
+  const forkCommand = useRef<{ session: string; command: NonNullable<ChatMessage["slashCommand"]>; filePath?: string } | null>(null);
   const [activeID, setActiveID] = useState("");
   const [liveTarget, setLiveTarget] = useState<{ workspace: string; sessionID: string } | null>(null);
   const [input, setInput] = useState("");
@@ -663,6 +666,7 @@ export function ChatPanel({
     settings.webSearchEnabled,
     onSettingsChange,
   ]);
+  const [forkAttachmentDraft, setForkAttachmentDraft] = useState(false);
   const [dismissedAutomaticPath, setDismissedAutomaticPath] = useState<
     string | null
   >(null);
@@ -740,11 +744,18 @@ export function ChatPanel({
     [input, promptHistory],
   );
 
+  const handledDraftId = useRef(0);
   useEffect(() => {
-    if (!draftRequest?.id || !draftRequest.text) return;
-    setInput(draftRequest.text);
-    queueMicrotask(() => composerRef.current?.focus());
-  }, [draftRequest?.id, draftRequest?.text]);
+    if (!draftRequest?.text || handledDraftId.current === draftRequest.id) return;
+    handledDraftId.current = draftRequest.id;
+    setInput(current => current ? current + "\n\n" + draftRequest.text : draftRequest.text);
+    onDraftHandled?.(draftRequest.id);
+    requestAnimationFrame(() => {
+      const composer = composerRef.current;
+      composer?.focus();
+      composer?.setSelectionRange(composer.value.length, composer.value.length);
+    });
+  }, [draftRequest, onDraftHandled]);
 
   const activeSession = sessions.find((session) => session.id === activeID) ??
     sessions[0];
@@ -752,6 +763,12 @@ export function ChatPanel({
   const googleSearchHistory = activeSession?.googleSearchHistory || hasGoogleSearchHistory(messages);
   const omitAntigravityHistory = settings.provider === "cli" && settings.cliType === "antigravity" &&
     messages.length > 0 && settings.chatHistoryLimit !== 0 && googleSearchHistory;
+  const historyLimit = omitAntigravityHistory ? 0 : settings.chatHistoryLimit;
+  const priorMessages = historyLimit == null ? messages : messages.slice(Math.max(0, messages.length - historyLimit));
+  const lastActiveAttachment = activeFile && priorMessages.findLast(message =>
+    message.attachedFiles?.some(file => file.path === activeFile.path)
+  )?.attachedFiles?.find(file => file.path === activeFile.path);
+  const activeFileRetained = !!activeFile && lastActiveAttachment?.content === activeFile.content;
   const saveAsNote = useCallback(async () => {
     if (!activeSession || messages.length === 0 || saveNoteState !== "idle") {
       return;
@@ -1134,13 +1151,17 @@ export function ChatPanel({
     setRagWarning("");
     const draft = forkDraft.current;
     forkDraft.current = null;
+    setForkAttachmentDraft(!!draft && draft.session === activeSession?.id);
+    setDismissedAutomaticPath(null);
     if (draft && draft.session === activeSession?.id) {
       setAttachedFiles(draft.files);
-      setDismissedAutomaticPath(activeFile?.path ?? null);
-      if (draft.missing) setError(t("chat.forkLegacy"));
+      const notices = [
+        draft.missing && t("chat.forkLegacy"),
+        draft.legacyCommand && t("chat.forkLegacyCommand"),
+      ].filter(Boolean);
+      setError(notices.join(" "));
     } else {
       setAttachedFiles((current) => current.filter((file) => file.automatic));
-      setDismissedAutomaticPath(null);
     }
   }, [activeSession?.id]);
 
@@ -1148,12 +1169,12 @@ export function ChatPanel({
     setAttachedFiles((current) => {
       const withoutAutomatic = current.filter((file) => !file.automatic);
       if (
-        !activeFile || activeFile.path === dismissedAutomaticPath ||
+        !activeFile || forkAttachmentDraft || activeFileRetained || activeFile.path === dismissedAutomaticPath ||
         withoutAutomatic.some((file) => file.path === activeFile.path)
       ) return withoutAutomatic;
       return [...withoutAutomatic, { ...activeFile, automatic: true }];
     });
-  }, [activeFile, dismissedAutomaticPath]);
+  }, [activeFile, activeFileRetained, forkAttachmentDraft, dismissedAutomaticPath, activeSession?.id, loading]);
 
   useEffect(() => {
     const scope = workspaceBase || "__session__";
@@ -1477,7 +1498,7 @@ export function ChatPanel({
       // Grounding can only come from a Gemini or Vertex reply the fork keeps.
       googleSearchHistory: googleSearchHistory && prefix.some(item =>
         item.role === "assistant" && (item.provider === "gemini" || item.provider === "vertex")),
-      activeSkillPaths, dismissedContextSkillPaths, activeOkfBundleIds,
+      activeSkillPaths: message.commandSkillPaths ?? activeSkillPaths, dismissedContextSkillPaths, activeOkfBundleIds,
       activeMcpServerNames: activeSession.activeMcpServerNames,
     };
     const summaries = message.attachedFiles ?? [];
@@ -1485,11 +1506,13 @@ export function ChatPanel({
       session: fork.id,
       files: summaries.flatMap(file => typeof file.content === "string"
         ? [{ path: file.path, content: file.content, rag: file.rag }] : []),
+      legacyCommand: message.draftContent === undefined,
       missing: summaries.some(file => file.content === undefined),
     };
     setSessions(current => [fork, ...current]);
     setActiveID(fork.id);
-    setInput(message.content);
+    forkCommand.current = message.slashCommand ? { session: fork.id, command: message.slashCommand, filePath: message.commandFilePath } : null;
+    setInput(message.draftContent ?? message.content);
     historyIndexRef.current = null;
     composerRef.current?.focus();
   };
@@ -1570,7 +1593,10 @@ export function ChatPanel({
       historyDraftRef.current = "";
     }
     const skillInvocation = text.match(/^\/([^\s]+)(?:\s+([\s\S]*))?$/);
-    const invokedPluginCommand = skillInvocation
+    const restoredCommand = forkCommand.current?.session === activeSession.id &&
+      forkCommand.current.command.name.toLowerCase() === skillInvocation?.[1]?.toLowerCase()
+      ? forkCommand.current.command : undefined;
+    const invokedPluginCommand = !restoredCommand && skillInvocation
       ? pluginCommands.find((command) =>
         command.name.toLowerCase() === skillInvocation[1].toLowerCase()
       )
@@ -1608,14 +1634,14 @@ export function ChatPanel({
       );
       return;
     }
-    const invokedSkill = skillInvocation
+    const invokedSkill = !restoredCommand && skillInvocation
       ? skills.find((skill) =>
         (skill.folderPath.split("/").pop() || "").toLowerCase() ===
           skillInvocation[1].toLowerCase()
       )
       : undefined;
     const invokedCommand = !invokedSkill && skillInvocation
-      ? settings.slashCommands.find((command) =>
+      ? restoredCommand ?? settings.slashCommands.find((command) =>
         command.name.toLowerCase() === skillInvocation[1].toLowerCase()
       )
       : undefined;
@@ -1662,13 +1688,13 @@ export function ChatPanel({
         return;
       }
     }
-    const fileAtSend = attachedActiveFile(activeFile?.path, attachedFiles);
+    const fileAtSend = attachedActiveFile(restoredCommand ? forkCommand.current?.filePath : activeFile?.path, attachedFiles);
     let promptText = invokedSkill
       ? skillInvocation?.[2]?.trim() ||
         `Use the ${invokedSkill.name} skill now. Follow its instructions and ask only for required inputs that cannot be inferred.`
       : resolveSlashCommand(
         text,
-        settings.slashCommands,
+        invokedCommand ? [invokedCommand] : settings.slashCommands,
         fileAtSend?.content || "",
       );
     // Keep slash syntax in prompt recall, but show what was actually sent in
@@ -1678,7 +1704,8 @@ export function ChatPanel({
     setError("");
     setRagWarning("");
     setInput("");
-    setDismissedAutomaticPath(activeFile?.path ?? null);
+    forkCommand.current = null;
+    setForkAttachmentDraft(false);
     setAttachedFiles([]);
     setPending(null);
     const mentioned = [...text.matchAll(/(?:^|\s)@(?:"([^"]+)"|([^\s]+))/g)]
@@ -1705,14 +1732,17 @@ export function ChatPanel({
     const displayMessage = {
       role: "user",
       content: displayText,
+      draftContent: text,
+      slashCommand: invokedCommand,
+      commandFilePath: invokedCommand ? fileAtSend?.path : undefined,
+      commandSkillPaths: invokedCommand ? skillMetadataAtSend.map(skill => skill.skillFilePath) : undefined,
       promptText: promptText !== displayText ? promptText : undefined,
       attachedFiles: attachedFiles.length
         ? attachedFiles.map(attachedFileSummary)
         : undefined,
     } satisfies ChatMessage;
     const next = [...messages, displayMessage];
-    const historyLimit = omitAntigravityHistory ? 0 : settings.chatHistoryLimit;
-    const history = historyLimit == null ? next : next.slice(-1 - historyLimit);
+    const history = [...priorMessages, displayMessage];
     // The CLI host budgets replayed files itself.
     const requestMessages = settings.provider === "cli" && settings.cliType !== "codex"
       ? history.map(cliPrintMessageForRequest)
@@ -1805,7 +1835,7 @@ export function ChatPanel({
       const knowledge = [...activeOkfBundleIds, ...okfBundles.filter(bundle => added("knowledge", bundle.id)).map(bundle => bundle.id)];
       activeOkfBundleIdsRef.current = knowledge;
       const okfPrompt = await buildOkfSystemPrompt(settings.okfRoot || "Knowledge", knowledge);
-      const selectedMcpServers = resolveAgentPluginMcpServers(
+      const selectedMcpServers = slashMcpNames != null ? configuredMcpServers : resolveAgentPluginMcpServers(
         configuredMcpServers.map(server => added("server", server.id) ? { ...server, enabled: true } : server),
         skillsAtSend.map(skill => skill.skillFilePath), installs,
       );
@@ -2192,6 +2222,7 @@ export function ChatPanel({
             content,
             provider: result.provider || providerAtSend,
             model: result.model || modelAtSend,
+            toolHistory: result.toolHistory,
             toolsUsed: result.toolsUsed?.length
               ? [...new Set(result.toolsUsed)]
               : message.toolsUsed,

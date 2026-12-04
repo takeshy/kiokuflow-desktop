@@ -21,6 +21,7 @@ import (
 )
 
 type ChatMessage struct {
+	ToolHistory string           `json:"toolHistory,omitempty"`
 	Thinking    string           `json:"thinking,omitempty"`
 	Role        string           `json:"role"`
 	Content     string           `json:"content"`
@@ -61,6 +62,7 @@ type ChatRequest struct {
 	EnableWebSearch          bool                 `json:"enableWebSearch,omitempty"`
 	CustomTools              []ChatToolDefinition `json:"customTools,omitempty"`
 	WorkflowSpec             WorkflowSpecContext  `json:"workflowSpecContext,omitempty"`
+	toolHistory              *strings.Builder
 	ctx                      context.Context
 }
 
@@ -187,6 +189,7 @@ type PendingFileAction struct {
 }
 
 type ChatResult struct {
+	ToolHistory      string             `json:"toolHistory,omitempty"`
 	Content          string             `json:"content"`
 	PendingAction    *PendingFileAction `json:"pendingAction,omitempty"`
 	ToolsUsed        []string           `json:"toolsUsed,omitempty"`
@@ -461,6 +464,13 @@ func (a *App) Chat(request ChatRequest) (*ChatResult, error) {
 	}
 	ctx, cancel := context.WithCancel(baseContext)
 	request.ctx = ctx
+	request.Messages = append([]ChatMessage(nil), request.Messages...)
+	for i, message := range request.Messages {
+		if message.Role == "assistant" && message.ToolHistory != "" {
+			request.Messages[i].Content += "\n\nPrevious tool calls and results:\n" + message.ToolHistory
+			request.Messages[i].ToolHistory = ""
+		}
+	}
 	if requestFileToolMode(request) != "none" {
 		timelineInstruction := "When the user asks what they did today, what happened on a date, or a similar activity-history question, call read_timeline for that local date before answering. When the user explicitly asks you to memo, save, remember, or record something, call append_timeline. If they ask to save your answer or findings, save the useful answer or a concise self-contained summary, then tell them it was recorded."
 		if strings.TrimSpace(request.SystemPrompt) == "" {
@@ -489,6 +499,9 @@ func (a *App) Chat(request ChatRequest) (*ChatResult, error) {
 		return nil, fmt.Errorf("model is required")
 	}
 	var result *ChatResult
+	if !strings.EqualFold(request.Provider, "cli") {
+		request.toolHistory = &strings.Builder{}
+	}
 	var err error
 	switch strings.ToLower(request.Provider) {
 	case "cli":
@@ -508,6 +521,9 @@ func (a *App) Chat(request ChatRequest) (*ChatResult, error) {
 	}
 	if err != nil || result == nil {
 		return result, err
+	}
+	if request.toolHistory != nil {
+		result.ToolHistory = request.toolHistory.String()
 	}
 	result.Provider = strings.ToLower(request.Provider)
 	if result.Model == "" {
@@ -1352,6 +1368,36 @@ func aiWorkspacePath(path string) (string, error) {
 }
 
 func (a *App) executeChatTool(request ChatRequest, name, arguments string, delivery pdfDelivery) (any, *PendingFileAction, error) {
+	result, pending, err := a.runChatTool(request, name, arguments, delivery)
+	if history := request.toolHistory; history != nil && history.Len() < 16000 && pending == nil {
+		// Keep only text returned by MCP content blocks. Binary parts and app
+		// metadata can be large and belong only to the turn that requested them.
+		visible := result
+		if object, ok := result.(map[string]any); ok {
+			if blocks, ok := object["content"].([]any); ok {
+				var lines []string
+				for _, block := range blocks {
+					item, _ := block.(map[string]any)
+					if item["type"] == "text" {
+						if text, ok := item["text"].(string); ok {
+							lines = append(lines, text)
+						}
+					}
+				}
+				visible = strings.Join(lines, "\n")
+			}
+		}
+		if err != nil {
+			visible = err.Error()
+		}
+		if encoded, encodeErr := json.Marshal(visible); encodeErr == nil {
+			fmt.Fprintf(history, "%s (%s): %s\n", name, toolCallDetail(arguments), truncateRunes(string(encoded), 4000))
+		}
+	}
+	return result, pending, err
+}
+
+func (a *App) runChatTool(request ChatRequest, name, arguments string, delivery pdfDelivery) (any, *PendingFileAction, error) {
 	if !customToolRegistered(request, name) &&
 		!builtinToolAllowed(requestFileToolMode(request), name) {
 		return nil, nil, fmt.Errorf("tool %s is not available in the current Workspace access mode", name)

@@ -59,6 +59,7 @@ export interface TranslationStrings {
   "chat.ragSearchFailed": string;
   "chat.unsupportedFiles": string;
   "chat.forkLegacy": string;
+  "chat.forkLegacyCommand": string;
   "chat.pasteFailed": string;
   "live.thinkingLevel": string;
   "live.speaker": string;
@@ -586,6 +587,7 @@ const en: TranslationStrings = {
   "chat.agyGroundedHistory": "Google Search was enabled in this chat, so the earlier conversation is not sent to Antigravity.",
   "chat.ragSearchFailed": "RAG search failed, so this reply does not use the index: {error}",
   "chat.unsupportedFiles": "Unsupported attachments:",
+  "chat.forkLegacyCommand": "This message predates saved command settings. Check the selected skills and MCP servers before resending.",
   "chat.forkLegacy": "This older message only saved attachment names. Reattach the files before sending.",
   "chat.pasteFailed": "Could not read the pasted image.",
   "live.thinkingLevel": "Thinking level",
@@ -1150,6 +1152,7 @@ const ja: TranslationStrings = {
   "chat.agyGroundedHistory": "この会話では Google 検索が有効になったことがあるため、それまでの会話は Antigravity に送りません。",
   "chat.ragSearchFailed": "RAG 検索に失敗したため、インデックスを使わずに回答します: {error}",
   "chat.unsupportedFiles": "未対応の添付形式です：",
+  "chat.forkLegacyCommand": "この履歴には当時のコマンド設定がありません。再送前にスキルと MCP サーバーの選択を確認してください。",
   "chat.forkLegacy": "この過去のメッセージには添付名のみ保存されています。送信前にファイルを再添付してください。",
   "chat.pasteFailed": "貼り付けた画像を読み込めませんでした。",
   "live.thinkingLevel": "推論レベル",

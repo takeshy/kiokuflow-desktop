@@ -43,6 +43,7 @@ export function chatMessageForRequest(message: ChatMessage): ChatMessage {
     content: contextMessage(message.promptText ?? message.content, files),
     attachments: attachments.length ? attachments : message.attachments,
     thinking: message.thinking,
+    toolHistory: message.toolHistory,
   };
 }
 
@@ -99,6 +100,7 @@ export function cliPrintMessageForRequest(message: ChatMessage): ChatMessage {
     content: message.promptText ?? message.content,
     attachments: [...attachments, ...legacy],
     thinking: message.thinking,
+    toolHistory: message.toolHistory,
   };
 }
 

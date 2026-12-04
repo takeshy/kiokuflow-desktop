@@ -2928,6 +2928,7 @@ export default function App() {
             speechToggleRequest={settingsOpen || !aiEnabled ? null : speechToggleRequest}
             onSpeechToggleHandled={acknowledgeSpeechToggle}
             chatDraftRequest={chatDraftRequest}
+            onChatDraftHandled={id => setChatDraftRequest(current => current.id === id ? { id, text: "" } : current)}
             collapsed={!chatViewOpen}
             settingsOpen={settingsOpen && settingsSection === "plugins"}
             onCollapse={() => setChatViewOpen((open) => !open)}

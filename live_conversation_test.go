@@ -65,6 +65,8 @@ func TestLiveWriteCreatesOrAppendsVisibleMarkdownInSameWorkspace(t *testing.T) {
 		{workspace, "create_note", path, nil}, {workspace, "append_to_note", path, &dirty},
 		{workspace, "append_to_note", "missing.md", nil}, {workspace, "create_note", "../outside.md", nil},
 		{workspace, "create_note", ".llm-hub/state/note.md", nil}, {workspace, "create_note", "notes/config.js", nil},
+		{workspace, "create_note", "nested/node_modules/pkg/note.md", nil},
+		{workspace, "append_to_note", "node_modules/note.md", nil},
 		{"wrong workspace", "append_to_note", path, nil},
 	} {
 		if _, err := app.WriteLiveNote(args.base, args.op, args.path, "bad", args.editor); err == nil {

@@ -48,7 +48,7 @@ func (a *App) WriteLiveNote(workspace, operation, path, content string, editorCo
 	}
 	current := workspace
 	for _, component := range strings.Split(path, "/") {
-		if strings.HasPrefix(component, ".") || strings.Contains(component, ":") {
+		if excludedInventoryDirectory(strings.ToLower(component)) || strings.HasPrefix(component, ".") || strings.Contains(component, ":") {
 			return "", fmt.Errorf("Live requires a relative, visible note path")
 		}
 		current = filepath.Join(current, component)

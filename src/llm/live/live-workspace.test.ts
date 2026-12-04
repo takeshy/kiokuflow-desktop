@@ -53,3 +53,36 @@ test("routes Live RAG to the selected Desktop index without opening any Workspac
   );
   expect(ReadLiveWorkspaceTool).not.toHaveBeenCalled();
 });
+
+test("Live checks all open editors before calling the native append and releases them on failure", async () => {
+  const events = new EventTarget();
+  const WriteLiveNote = vi.fn().mockRejectedValue(new Error("disk changed"));
+  const app = {
+    GetWorkspaceState: async () => ({ activeWorkspaceId: "test", workspaces: [{ id: "test", path: "/test" }] }),
+    WriteLiveNote,
+  };
+  vi.stubGlobal("window", Object.assign(events, { go: { main: { App: app } } }));
+  const release = vi.fn();
+  let dirty = true;
+  events.addEventListener("llm-hub:check-live-note", event => {
+    const { detail } = event as CustomEvent<import("./live-note-editors").LiveNoteEditorCheck>;
+    expect(detail.path).toBe("other.md");
+    detail.release.push(release);
+    if (dirty) event.preventDefault();
+    else detail.expected = "other editor";
+  });
+  const run = createLiveWorkspaceRunner({
+    workspace: "/test", ragName: "", settings: { ...defaultChatSettings, fileToolMode: "all" },
+    writeAccess: true, currentFile: () => null,
+  });
+  const append = () => run({id: "call", name: "append_to_note", args: {path: "other.md", content:"extra"}}, new AbortController().signal);
+  await expect(append()).rejects.toThrow(/save/i);
+  expect(WriteLiveNote).not.toHaveBeenCalled();
+  dirty = false;
+  await expect(append()).rejects.toThrow("disk changed");
+  expect(WriteLiveNote).toHaveBeenCalledWith("/test", "append_to_note", "other.md", "extra", "other editor");
+  expect(release.mock.calls).toEqual([[undefined], [undefined]]);
+  WriteLiveNote.mockResolvedValue("other.md");
+  await expect(append()).resolves.toEqual({success: true, path: "other.md"});
+  expect(release).toHaveBeenLastCalledWith("extra");
+});
