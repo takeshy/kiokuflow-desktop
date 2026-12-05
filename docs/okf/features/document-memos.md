@@ -25,7 +25,7 @@ Memoファイルは次の形式です。
 
 ```markdown
 ---
-source: Introduction to Agents.pdf
+source: workspace://Introduction to Agents.pdf
 ---
 
 2026-08-24T01:23:45.678Z
@@ -46,7 +46,7 @@ id: 20260824-110000-000
 アンカーなしのメモ本文
 ```
 
-frontmatterの `source` は元文書を開くための機械可読なpathです。**必ずプレーンなpathを書き、引用符、`[[wiki link]]`、alias、見出しリンクを使わないでください。** たとえば `source: "[[Introduction to Agents.pdf]]"` は不正です。Wiki Linkはメモ本文内では使用できます。
+frontmatterの `source` は元文書を開くためのpathです。新規メモには `workspace://`、`files://`、または絶対pathが記録されます。保存先を含まない旧形式の相対pathは、設定済みのFilesフォルダー、Workspaceの順に探します。**必ずプレーンなpathを書き、引用符、`[[wiki link]]`、alias、見出しリンクを使わないでください。** たとえば `source: "[[Introduction to Agents.pdf]]"` は不正です。Wiki Linkはメモ本文内では使用できます。
 
 各投稿はUTCのISO 8601日時から始まり、次の行に一意な `id` を持ちます。選択範囲に紐づく投稿だけ `anchor` と任意の `quote-prefix`・`quote-suffix`、続いてblockquote形式の引用を持ちます。`pinned: true` はpinされた投稿だけに付きます。複数の投稿は前後に空行を伴う `---` で区切り、古いものから新しいものの順で追記します。既存Memoを更新するときはfrontmatter、投稿ID、未知のmetadataを壊さないでください。
 

@@ -985,7 +985,7 @@ export function FileWidgetBody({
       if (!current.exists || !current.content.trim()) {
         await writeMemoFileAtomic(
           memoFilePath,
-          serializeMemoFile(filePath, [block]),
+          serializeMemoFile(downloadPath, [block]),
         );
       } else {
         // §8.1: posting appends; appendEntryBlock's separator shape, applied as
@@ -1012,7 +1012,7 @@ export function FileWidgetBody({
       await reloadMemo();
       if (timelineSyncError) setMemoError(timelineSyncError);
     },
-    [fileName, filePath, memoFilePath, memoSyncTimeline, reloadMemo],
+    [downloadPath, fileName, filePath, memoFilePath, memoSyncTimeline, reloadMemo],
   );
 
   const rewriteMemo = useCallback(

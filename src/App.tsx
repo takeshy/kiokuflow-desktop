@@ -66,7 +66,7 @@ import { OkfSettingsCard } from "./okf/OkfSettingsCard";
 import { FileTree } from "./components/FileTree";
 import { PluginHost } from "./plugins/PluginHost";
 import { createFileOpenHandler, fileOpenDirectory } from "./lib/fileOpenRequests";
-import { DashboardView } from "./dashboard/DashboardView";
+import { DashboardView, type DashboardOpenPathRequest } from "./dashboard/DashboardView";
 import { DashboardToolbar } from "./dashboard/DashboardToolbar";
 import { carrySingleFile, dashboardSessionKeys, initialDashboardSession, SINGLE_DASHBOARD, singleDashboard } from "./dashboard/dashboardSession";
 import {
@@ -141,7 +141,6 @@ import {
 import {
   type FileRef,
   fileRef,
-  fileRefFromBackendPath,
   listFileHistoryRef,
   readFileRef,
   readFileHistoryContentRef,
@@ -1284,21 +1283,9 @@ export default function App() {
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [secretManagerOpen]);
-  const [openPathRequest, setOpenPathRequest] = useState<
-    {
-      id: number;
-      file: FileRef | null;
-      source?:
-        | "local"
-        | "directory"
-        | "filetree"
-        | "filetree-new-widget"
-        | "workflow-ai-new-widget"
-        | "filetree-created"
-        | "memo-list"
-        | "startup";
-    }
-  >({ id: 0, file: null });
+  const [openPathRequest, setOpenPathRequest] = useState<DashboardOpenPathRequest>(
+    { id: 0, file: null },
+  );
   const [workspaceState, setWorkspaceState] = useState<WorkspaceState>({
     activeWorkspaceId: "",
     workspaces: [],
@@ -1522,7 +1509,7 @@ export default function App() {
       setAddWidgetRequest((current) => ({ ...current, id: 0 }));
       setEqualizeLayoutRequest((current) => ({ ...current, id: 0 }));
       setSplitWidgetRequest((current) => ({ ...current, id: 0 }));
-      setOpenPathRequest((current) => ({ ...current, id: 0, file: null }));
+      setOpenPathRequest({ id: 0, file: null });
       setOpenFilePickerRequest(0);
       setPluginWidgetRequest({ id: 0, type: "", config: {} });
       setDashboardChoiceRequest(0);
@@ -3065,7 +3052,7 @@ export default function App() {
             onOpenFile={(path) => {
               setOpenPathRequest((value) => ({
                 id: value.id + 1,
-                file: fileRefFromBackendPath(path),
+                path,
                 source: "memo-list",
               }));
               setMemoListOpen(false);

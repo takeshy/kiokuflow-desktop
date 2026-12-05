@@ -46,6 +46,7 @@ import { CopyMarkdownButton } from "../components/CopyMarkdownButton";
 import {
   hasWailsBackend,
   listWorkspaceFiles,
+  type LocalFileResult,
   openExternalEditor,
   openHTMLInBrowser,
   openLocalFileDefault,
@@ -99,6 +100,7 @@ import {
   rememberedFilePassword,
 } from "../lib/fileEncryption";
 import { isEncryptedFile, reencryptFileContent } from "../lib/hybridEncryption";
+import { memoSourceCandidates } from "../lib/memoSource";
 import { sameFileReference, shouldApplyFileResult } from "./fileReference";
 import {
   type FileRef,
@@ -596,6 +598,21 @@ function FilePickerDialog({
   );
 }
 
+export type DashboardOpenPathRequest =
+  | { id: number; source: "memo-list"; path: string }
+  | {
+    id: number;
+    file: FileRef | null;
+    source?:
+      | "local"
+      | "directory"
+      | "filetree"
+      | "filetree-new-widget"
+      | "workflow-ai-new-widget"
+      | "filetree-created"
+      | "startup";
+  };
+
 export function DashboardView({
   data,
   onChange,
@@ -674,19 +691,7 @@ export function DashboardView({
   secretManagerId: string;
   onOpenDashboard: (path: string) => Promise<boolean>;
   onOpenSettings: () => void;
-  openPathRequest: {
-    id: number;
-    file: FileRef | null;
-    source?:
-      | "local"
-      | "directory"
-      | "filetree"
-      | "filetree-new-widget"
-      | "workflow-ai-new-widget"
-      | "filetree-created"
-      | "memo-list"
-      | "startup";
-  };
+  openPathRequest: DashboardOpenPathRequest;
   onHistoryCheckpoint: (reason: "reload") => void;
   onDeferredHistoryCheckpoint: (reason: "reload") => void;
   onActiveFileChange: (file: { path: string; content: string; file?: FileRef } | null) => void;
@@ -2135,14 +2140,14 @@ export function DashboardView({
   );
 
   const openFileRefInLastActiveWidget = useCallback(
-    async (file: FileRef) => {
+    async (file: FileRef, loaded?: LocalFileResult) => {
       if (file.scope === "workspace" && /\.dashboard$/i.test(file.path)) {
         await onOpenDashboard(file.path);
         return undefined;
       }
       const pluginWidgetId = openPluginWidgetForPath(file);
       if (pluginWidgetId) return pluginWidgetId;
-      const result = await readFileRef(file);
+      const result = loaded ?? await readFileRef(file);
       if (!result) return undefined;
       const opened = await resolveOpenedFile(file, result);
       const targetId = lastActiveFileWidgetIdRef.current;
@@ -2221,98 +2226,65 @@ export function DashboardView({
     }
   }, [openKnownPathInLastActiveWidget, tr]);
 
-  const openMemoSourceMaximized = useCallback(async (path: string) => {
-    const maximize = (widgetId: string | undefined) => {
-      if (!widgetId) return undefined;
-      lastActiveFileWidgetIdRef.current = widgetId;
-      setActiveWidgetId(widgetId);
-      setMaximizedWidgetId(widgetId);
-      return widgetId;
-    };
-    const alreadyOpen = data.widgets.find((widget) =>
-      isFileWidgetType(widget.type) &&
-      sameFileReference(fileReadPathFromConfig(widget.config), path)
-    );
-    if (alreadyOpen) return maximize(alreadyOpen.id);
-
-    const result = await readKnownPath(path);
-    if (!result) return undefined;
-    const opened = await resolveOpenedFile(path, result);
-    const resolvedMatch = data.widgets.find((widget) =>
-      isFileWidgetType(widget.type) &&
-      [path, result.path, opened.filePath].some((candidate) =>
-        sameFileReference(fileReadPathFromConfig(widget.config), candidate)
-      )
-    );
-    if (resolvedMatch) return maximize(resolvedMatch.id);
-
-    const preferredId = lastActiveFileWidgetIdRef.current;
-    const target = data.widgets.find((widget) =>
-      widget.id === preferredId && isFileWidgetType(widget.type)
-    ) ?? data.widgets.find((widget) =>
-      isFileWidgetType(widget.type)
-    );
-    if (!target) {
-      return maximize(createFileWidget(
-        opened.fileName,
-        opened.content,
-        readFileMode(opened.fileName),
-        activeLayoutDirection,
-        opened.filePath,
-        opened.extraConfig,
-      ));
-    }
-    openFileInWidget(
-      target.id,
-      opened.fileName,
-      opened.content,
-      readFileMode(opened.fileName),
-      opened.filePath,
-      opened.extraConfig,
-    );
-    return maximize(target.id);
-  }, [
-    activeLayoutDirection,
-    createFileWidget,
-    data.widgets,
-    openFileInWidget,
-    readKnownPath,
-    resolveOpenedFile,
-  ]);
-
-  const openMemoListPath = useCallback(async (
-    memoListWidgetId: string,
+  const openMemoSourceMaximized = useCallback(async (
     path: string,
+    memoListWidgetId?: string,
   ) => {
-    const result = await readKnownPath(path);
-    if (!result) return;
-    const content = await prepareOpenedContent(result.fileName, result.content);
-    const mode = readFileMode(result.fileName);
-    onChange((current) => ({
-      ...current,
-      widgets: current.widgets.map((widget) =>
-        widget.id === memoListWidgetId
-          ? {
-            ...widget,
-            type: "file",
-            config: {
-              fileName: result.fileName,
-              ...normalizedFileReference(result.path),
-              content,
-              mode,
-              memoPanelOpen: true,
-              memoPanelCollapsed: false,
-              memoListReturnConfig: widget.config,
-            },
-          }
-          : widget
-      ),
-    }));
-    navigationHistoryRef.current.delete(memoListWidgetId);
-    recordRecentFile(result.fileName, content, mode, result.path);
-    setActiveWidgetId(memoListWidgetId);
-    setMaximizedWidgetId(memoListWidgetId);
-  }, [onChange, readKnownPath, recordRecentFile]);
+    const candidates = memoSourceCandidates(path, !!workspaceBase);
+    for (const file of candidates) {
+      const alreadyOpen = !memoListWidgetId && data.widgets.find((widget) =>
+        isFileWidgetType(widget.type) && isFileRef(widget.config.file) &&
+        sameFileRef(widget.config.file, file)
+      );
+      if (alreadyOpen) {
+        setActiveWidgetId(alreadyOpen.id);
+        setMaximizedWidgetId(alreadyOpen.id);
+        return;
+      }
+      const result = await readFileRef(file);
+      if (!result) continue;
+      if (!memoListWidgetId) {
+        const widgetId = await openFileRefInLastActiveWidget(file, result);
+        if (widgetId) {
+          setActiveWidgetId(widgetId);
+          setMaximizedWidgetId(widgetId);
+        }
+        return;
+      }
+
+      const opened = await resolveOpenedFile(file, result);
+      const mode = readFileMode(opened.fileName);
+      onChange((current) => ({
+        ...current,
+        widgets: current.widgets.map((widget) =>
+          widget.id === memoListWidgetId && widget.type === "memo-list"
+            ? {
+              ...widget,
+              type: "file",
+              config: {
+                ...opened.extraConfig,
+                fileName: opened.fileName,
+                content: opened.content,
+                mode,
+                memoPanelOpen: true,
+                memoPanelCollapsed: false,
+                memoListReturnConfig: widget.config,
+              },
+            }
+            : widget
+        ),
+      }));
+      navigationHistoryRef.current.delete(memoListWidgetId);
+      recordRecentFile(opened.fileName, opened.content, mode, fileRefBackendPath(file));
+      setActiveWidgetId(memoListWidgetId);
+      setMaximizedWidgetId(memoListWidgetId);
+      return;
+    }
+    alert(tr("alert.openFromListFailed"));
+  }, [
+    data.widgets, onChange, openFileRefInLastActiveWidget, recordRecentFile,
+    resolveOpenedFile, tr, workspaceBase,
+  ]);
 
   const navigateWidgetToPath = useCallback(
     async (widgetId: string, path: string) => {
@@ -2612,10 +2584,14 @@ export function DashboardView({
   useEffect(() => {
     if (openPathRequest.id <= handledOpenPathRequestRef.current) return;
     handledOpenPathRequestRef.current = openPathRequest.id;
-    if (!openPathRequest.file) return;
-    const requestedFile = openPathRequest.file;
     void (async () => {
       try {
+        if (openPathRequest.source === "memo-list") {
+          await openMemoSourceMaximized(openPathRequest.path);
+          return;
+        }
+        const requestedFile = openPathRequest.file;
+        if (!requestedFile) return;
         if (
           requestedFile.scope === "workspace" &&
           /\.dashboard$/i.test(requestedFile.path)
@@ -2638,7 +2614,6 @@ export function DashboardView({
               : null,
           );
         } else if (
-          openPathRequest.source === "memo-list" ||
           openPathRequest.source === "startup" ||
           openPathRequest.source === "filetree" ||
           openPathRequest.source === "filetree-created"
@@ -2665,13 +2640,11 @@ export function DashboardView({
       }
     })();
   }, [
-    openDirectoryPathAsWidget,
-    openDirectoryPathInLastActiveWidget,
-    openKnownPathInLastActiveWidget,
     openMemoSourceMaximized,
     openFileRefAsNewWidget,
+    openFileRefInLastActiveWidget,
+    onChange,
     onOpenDashboard,
-    openPathAsWidget,
     openPathRequest,
     tr,
   ]);
@@ -3662,8 +3635,12 @@ export function DashboardView({
                     {widget.type === "memo-list" && (
                       <MemoListDashboardWidget
                         memoDirPath={memoDirPath}
-                        onOpenPath={(path) =>
-                          void openMemoListPath(widget.id, path)}
+                        onOpenPath={(path) => {
+                          void openMemoSourceMaximized(path, widget.id).catch((error) => {
+                            console.error(error);
+                            alert(tr("alert.openFromListFailed"));
+                          });
+                        }}
                       />
                     )}
                     {widget.type === "timeline" && (

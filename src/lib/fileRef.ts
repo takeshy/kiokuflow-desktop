@@ -79,7 +79,7 @@ export function fileRefBackendPath(ref: FileRef): string {
   return ref.path;
 }
 
-export function fileRefFromBackendPath(path: string): FileRef {
+export function explicitFileRefFromBackendPath(path: string): FileRef | null {
   const workspacePrefix = "workspace" + "://";
   const filesPrefix = "files" + "://";
   if (path.toLowerCase().startsWith(workspacePrefix)) {
@@ -88,10 +88,11 @@ export function fileRefFromBackendPath(path: string): FileRef {
   if (path.toLowerCase().startsWith(filesPrefix)) {
     return fileRef("files", path.slice(filesPrefix.length));
   }
-  return fileRef(
-    /^(?:[a-z]:[\\/]|\/|\\\\)/i.test(path) ? "absolute" : "files",
-    path,
-  );
+  return /^(?:[a-z]:[\\/]|\/|\\\\)/i.test(path) ? fileRef("absolute", path) : null;
+}
+
+export function fileRefFromBackendPath(path: string): FileRef {
+  return explicitFileRefFromBackendPath(path) ?? fileRef("files", path);
 }
 
 export async function createDirectoryRef(ref: FileRef): Promise<void> {
