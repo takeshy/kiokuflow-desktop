@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   ChevronDown,
   ChevronUp,
@@ -21,12 +22,13 @@ import {
   readFile,
   readWorkspaceFile,
   selectLocalFilePath,
+  tryCreateWorkspaceFile,
   writeFile,
   writeWorkspaceFile,
 } from "../lib/wailsBackend";
 import yaml from "js-yaml";
 import type { DashboardWidget } from "./types";
-import { dashboardWidgetDefinition } from "./widgetRegistry";
+import { dashboardWidgetDefinition, type WidgetSettingsCloseAction } from "./widgetRegistry";
 import { isWorkflowFilePath } from "../workflow/parser";
 import {
   canonicalWorkflowPath,
@@ -49,6 +51,15 @@ import { BaseConfigEditor } from "./BaseConfigEditor";
 import { WorkspaceFolderPicker } from "./WorkspaceFolderPicker";
 import { type FileRef, fileRef, isFileRef } from "../lib/fileRef";
 import { useI18n } from "../i18n/context";
+
+async function createNumberedWorkspaceFile(
+  stem: string, extension: string, separator: string, content: string,
+): Promise<string> {
+  for (let index = 1; ; index++) {
+    const path = stem + (index === 1 ? "" : separator + index) + extension;
+    if (await tryCreateWorkspaceFile(path, content)) return path;
+  }
+}
 
 function text(config: Record<string, unknown>, key: string): string {
   if ((key === "path" || key === "filePath") && isFileRef(config.file)) {
@@ -331,7 +342,13 @@ function SearchableFileSelect({
   };
 
   return (
-    <div className="settings-file-picker" ref={rootRef}>
+    <div className="settings-file-picker" ref={rootRef} onKeyDown={(event) => {
+      if (open && event.key === "Escape") {
+        event.stopPropagation();
+        setOpen(false);
+        rootRef.current?.querySelector("button")?.focus();
+      }
+    }}>
       <button
         type="button"
         className="settings-file-picker-trigger"
@@ -350,7 +367,6 @@ function SearchableFileSelect({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Escape") setOpen(false);
                 if (event.key === "ArrowDown") {
                   event.preventDefault();
                   setActiveIndex((index) =>
@@ -397,6 +413,8 @@ export function WidgetSettingsPanel({
   chatSettings,
   directoryBase,
   filesBase,
+  selectionError,
+  runSelection,
   onSelectFile,
   onChange,
   onTitleChange,
@@ -409,11 +427,13 @@ export function WidgetSettingsPanel({
   chatSettings: ChatSettings;
   directoryBase: string;
   filesBase: string;
-  onSelectFile: (file: FileRef) => Promise<void>;
+  selectionError?: string;
+  runSelection: (select: (isCurrent: () => boolean) => Promise<void>) => Promise<void>;
+  onSelectFile: (file: FileRef, isCurrent: () => boolean) => Promise<void>;
   onChange: (config: Record<string, unknown>) => void;
   onTitleChange: (title: string) => void;
   onDelete: () => void;
-  onClose: () => void;
+  onClose: (action: WidgetSettingsCloseAction) => void;
   dashboardFileName?: string;
   onTypeChange?: (
     nextType: string,
@@ -480,12 +500,13 @@ export function WidgetSettingsPanel({
   const pendingKanbanDefinitionRef = useRef<KanbanDefinition | null>(null);
   const baseSaveTimerRef = useRef(0);
   useEffect(() => {
+    if (workflowAI || baseAIOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") onClose("dismiss");
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [onClose, workflowAI, baseAIOpen]);
   useEffect(() => {
     let cancelled = false;
     setFilesLoading(true);
@@ -630,14 +651,6 @@ export function WidgetSettingsPanel({
       </datalist>
     </label>
   );
-  const selectFile = async (file: FileRef) => {
-    setActionError("");
-    try {
-      await onSelectFile(file);
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : String(error));
-    }
-  };
   const fileSelect = (
     key: string,
     placeholder: string,
@@ -660,7 +673,7 @@ export function WidgetSettingsPanel({
             key === "path" &&
             (widget.type === "file" || widget.type === "markdown")
           ) {
-            void selectFile(fileRef("workspace", path));
+            void runSelection(isCurrent => onSelectFile(fileRef("workspace", path), isCurrent));
             return;
           }
           set(key, path);
@@ -668,24 +681,23 @@ export function WidgetSettingsPanel({
       />
     </div>
   );
-  const createMarkdownFile = async () => {
+  const createMarkdownFile = async (isCurrent: () => boolean) => {
     const stem =
       (newFileName.trim() || "New Note").replace(/\.md$/i, "").replace(
         /[\\/:*?"<>|]/g,
         "",
       ).trim() || "New Note";
-    let path = `${stem}.md`, suffix = 2;
-    while (files.includes(path)) path = `${stem} ${suffix++}.md`;
-    await writeWorkspaceFile(path, `# ${stem}\n`);
-    setFiles((current) => [...current, path]);
-    await selectFile(fileRef("workspace", path));
-    setNewFileName("");
+    const content = typeof widget.config.content === "string" ? widget.config.content : `# ${stem}\n`;
+    const path = await createNumberedWorkspaceFile(stem, ".md", " ", content);
     window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
+    if (!isCurrent()) return;
+    setFiles((current) => [...current, path]);
+    await onSelectFile(fileRef("workspace", path), isCurrent);
+    setNewFileName("");
   };
-  const browseOutsideFile = async () => {
+  const browseOutsideFile = async (isCurrent: () => boolean) => {
     const path = await selectLocalFilePath();
-    if (!path) return;
-    await selectFile(fileRef("absolute", path));
+    if (path && isCurrent()) await onSelectFile(fileRef("absolute", path), isCurrent);
   };
   const fileImportPicker = (
     <>
@@ -717,7 +729,7 @@ export function WidgetSettingsPanel({
             <button
               type="button"
               className="settings-file-picker-trigger"
-              onClick={() => void browseOutsideFile()}
+              onClick={() => void runSelection(browseOutsideFile)}
             >
               <FolderOpen size={15} />
               <span>{tr("picker.localFiles")}</span>
@@ -726,16 +738,12 @@ export function WidgetSettingsPanel({
         )}
     </>
   );
-  const createBaseFile = async () => {
+  const createBaseFile = async (isCurrent: () => boolean) => {
     const stem =
       (newBaseName.trim() || widget.title || "Base").replace(/\.base$/i, "")
         .replace(/[\\/:*?"<>|#^[\]]/g, "").trim() || "Base";
-    let path = `Dashboards/Bases/${stem}.base`, suffix = 2;
-    while (files.includes(path)) {
-      path = `Dashboards/Bases/${stem} ${suffix++}.base`;
-    }
-    await writeWorkspaceFile(
-      path,
+    const path = await createNumberedWorkspaceFile(
+      `Dashboards/Bases/${stem}`, ".base", " ",
       yaml.dump({
         views: [{
           type: "table",
@@ -746,38 +754,31 @@ export function WidgetSettingsPanel({
         }],
       }, { lineWidth: -1, noRefs: true }),
     );
-    setFiles((current) => [...current, path]);
-    onChange({ ...widget.config, base: path, view: "Table" });
-    setNewBaseName("");
     window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
+    if (!isCurrent()) return;
+    setFiles((current) => [...current, path]);
+    flushSync(() => onChange({ ...widget.config, base: path, view: "Table" }));
+    setNewBaseName("");
   };
-  const saveKanbanFile = async () => {
+  const saveKanbanFile = async (isCurrent: () => boolean) => {
     const title = (kanbanName || text(widget.config, "title") || widget.title ||
       `kanban-${widget.id.slice(0, 8)}`).replace(/[\\/:*?"<>|#^[\]]/g, "")
       .trim() || `kanban-${widget.id.slice(0, 8)}`;
-    let path = `Dashboards/Kanbans/${title}.kanban`, suffix = 2;
-    while (files.includes(path)) {
-      path = `Dashboards/Kanbans/${title}-${suffix++}.kanban`;
-    }
     const { kanban: _kanban, cardOrder, ...board } = widget.config;
-    try {
-      await writeWorkspaceFile(
-        path,
-        yaml.dump({ version: 1, ...board, title }, {
-          lineWidth: -1,
-          noRefs: true,
-        }),
-      );
-      onChange({
-        kanban: path,
-        ...(Array.isArray(cardOrder) ? { cardOrder } : {}),
-      });
-      setFiles((current) => [...current, path]);
-      setActionError("");
-      window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
-    } catch (caught) {
-      setActionError(caught instanceof Error ? caught.message : String(caught));
-    }
+    const path = await createNumberedWorkspaceFile(
+      `Dashboards/Kanbans/${title}`, ".kanban", "-",
+      yaml.dump({ version: 1, ...board, title }, {
+        lineWidth: -1,
+        noRefs: true,
+      }),
+    );
+    window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
+    if (!isCurrent()) return;
+    flushSync(() => onChange({
+      kanban: path,
+      ...(Array.isArray(cardOrder) ? { cardOrder } : {}),
+    }));
+    setFiles((current) => [...current, path]);
   };
   const updateKanbanDefinition = (next: KanbanDefinition) => {
     setKanbanDefinition(next);
@@ -872,13 +873,6 @@ export function WidgetSettingsPanel({
     const safeName =
       (widget.title || "base").replace(/[\\/:*?"<>|#^[\]]/g, "").trim() ||
       "base";
-    let path = configuredPath || `Dashboards/Bases/${safeName}.base`;
-    if (!configuredPath) {
-      let suffix = 2;
-      while (files.includes(path)) {
-        path = `Dashboards/Bases/${safeName} ${suffix++}.base`;
-      }
-    }
     const current = configuredPath
       ? (await readWorkspaceFile(configuredPath))?.content || ""
       : "views:\n  - type: table\n    name: All\n    order: [file.name]\n";
@@ -921,7 +915,10 @@ export function WidgetSettingsPanel({
       if (compileError) {
         throw new Error("AI returned an invalid .base YAML document.");
       }
-      await writeWorkspaceFile(path, content);
+      const path = configuredPath || await createNumberedWorkspaceFile(
+        `Dashboards/Bases/${safeName}`, ".base", " ", content,
+      );
+      if (configuredPath) await writeWorkspaceFile(path, content);
       onChange({ ...widget.config, base: path });
       setFiles((currentFiles) => [...new Set([...currentFiles, path])]);
       setBaseAIOpen(false);
@@ -937,7 +934,7 @@ export function WidgetSettingsPanel({
     <div
       className="dashboard-settings-backdrop"
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) onClose("dismiss");
       }}
     >
       <aside
@@ -960,11 +957,12 @@ export function WidgetSettingsPanel({
               <small>Changes are applied automatically</small>
             )}
           </div>
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={() => onClose("dismiss")}>
             <X size={17} />
           </button>
         </header>
         <div className="dashboard-widget-settings-body">
+          {selectionError && <small className="error" role="alert">{selectionError}</small>}
           {widget.type === "base" && (
             <p className="gemihub-base-auto">
               Changes are applied automatically.
@@ -972,7 +970,6 @@ export function WidgetSettingsPanel({
           )}
           {(widget.type === "file" || widget.type === "markdown") && (
             <div className="file-config-editor">
-              {actionError && <small className="error">{actionError}</small>}
               {text(widget.config, "path") || text(widget.config, "filePath")
                 ? (
                   <>
@@ -992,9 +989,13 @@ export function WidgetSettingsPanel({
                             file: _file,
                             path: _path,
                             filePath: _filePath,
+                            fileName: _fileName,
+                            content: _content,
+                            encrypted: _encrypted,
+                            encryptedSourceContent: _encryptedSource,
                             ...rest
                           } = widget.config;
-                          onChange(rest);
+                          onChange({ ...rest, content: "" });
                         }}
                       >
                         <X size={12} />
@@ -1033,7 +1034,7 @@ export function WidgetSettingsPanel({
                           />
                           <button
                             type="button"
-                            onClick={() => void createMarkdownFile()}
+                            onClick={() => void runSelection(createMarkdownFile)}
                           >
                             Create
                           </button>
@@ -1283,7 +1284,7 @@ export function WidgetSettingsPanel({
                         />
                         <button
                           type="button"
-                          onClick={() => void createBaseFile()}
+                          onClick={() => void runSelection(createBaseFile)}
                         >
                           <Plus size={13} />Create
                         </button>
@@ -1612,7 +1613,7 @@ export function WidgetSettingsPanel({
                         />
                         <button
                           type="button"
-                          onClick={() => void saveKanbanFile()}
+                          onClick={() => void runSelection(saveKanbanFile)}
                         >
                           <Plus size={13} />Create
                         </button>
@@ -1753,7 +1754,7 @@ export function WidgetSettingsPanel({
           <button type="button" className="danger" onClick={onDelete}>
             <X size={14} />Delete Widget
           </button>
-          <button type="button" className="primary" onClick={onClose}>
+          <button type="button" className="primary" onClick={() => onClose("done")}>
             Done
           </button>
         </footer>
@@ -1772,14 +1773,14 @@ export function WidgetSettingsPanel({
             const target = workflowAI.mode === "create"
               ? canonicalWorkflowPath(result.path)
               : workflowAI.path;
-            if (
-              workflowAI.mode === "create" &&
-              await readWorkspaceFile(target).catch(() => null)
-            ) throw new Error(`A file already exists at ${target}.`);
             const content = workflowAI.mode === "modify"
               ? replaceWorkflowDefinition(workflowAI.markdown, result.block)
               : workflowYamlFromContent(result.block);
-            await writeWorkspaceFile(target, content);
+            if (workflowAI.mode === "create") {
+              if (!await tryCreateWorkspaceFile(target, content)) {
+                throw new Error(`A file already exists at ${target}.`);
+              }
+            } else await writeWorkspaceFile(target, content);
             onChange({ ...widget.config, workflow: target });
             setFiles((current) => [...new Set([...current, target])]);
             setWorkflowAI(null);

@@ -195,7 +195,9 @@ function nodeColor(node: CanvasNode): string {
 }
 
 export function CanvasFileView(
-  { content, path, onChange, onOpenPath, isDark }: {
+  { content, path, onChange, onOpenPath, isDark, readOnly = false, revision }: {
+    revision?: unknown;
+    readOnly?: boolean;
     content: string;
     path: string;
     onChange: (content: string) => void;
@@ -211,6 +213,7 @@ export function CanvasFileView(
   const initial = useMemo(() => parseCanvas(content, parseMessages), [
     path,
     parseMessages,
+    revision,
   ]);
   const [data, setData] = useState<CanvasData>(initial.data);
   const [parseError, setParseError] = useState(initial.error);
@@ -227,27 +230,23 @@ export function CanvasFileView(
   const viewportRef = useRef<HTMLDivElement>(null);
   const undoRef = useRef<CanvasData[]>([]);
   const redoRef = useRef<CanvasData[]>([]);
-  const initializedRef = useRef(false);
+  const loadedDataRef = useRef(initial.data);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
   useEffect(() => {
-    const parsed = parseCanvas(content, parseMessages);
-    setData(parsed.data);
+    loadedDataRef.current = initial.data;
+    setData(initial.data);
     setRaw(content);
-    setParseError(parsed.error);
+    setParseError(initial.error);
     setSelectedNode(null);
     setSelectedEdge(null);
     undoRef.current = [];
     redoRef.current = [];
-    initializedRef.current = false;
-  }, [path, parseMessages]);
+  }, [initial]);
 
   useEffect(() => {
-    if (!initializedRef.current) {
-      initializedRef.current = true;
-      return;
-    }
+    if (data === loadedDataRef.current) return;
     const next = serializeCanvas(data);
     setRaw(next);
     setParseError("");
@@ -501,7 +500,7 @@ export function CanvasFileView(
     : undefined;
 
   const switchMode = (next: Mode) => {
-    if (mode === "raw" && next !== "raw") {
+    if (!readOnly && mode === "raw" && next !== "raw") {
       const parsed = parseCanvas(raw, parseMessages);
       setParseError(parsed.error);
       if (parsed.error) return;
@@ -520,7 +519,7 @@ export function CanvasFileView(
             <button onClick={() => switchMode("view")}>
               {tr("canvas.view")}
             </button>
-            <button onClick={() => switchMode("edit")}>
+            <button disabled={readOnly} onClick={() => switchMode("edit")}>
               {tr("common.edit")}
             </button>
             <button className="active">JSON</button>
@@ -532,6 +531,7 @@ export function CanvasFileView(
         <textarea
           className="raw-editor canvas-raw"
           value={raw}
+          readOnly={readOnly}
           onChange={(event) => {
             setRaw(event.target.value);
             setParseError(parseCanvas(event.target.value, parseMessages).error);
@@ -555,6 +555,7 @@ export function CanvasFileView(
             {tr("canvas.view")}
           </button>
           <button
+            disabled={readOnly}
             className={mode === "edit" ? "active" : ""}
             onClick={() => switchMode("edit")}
           >
@@ -956,7 +957,7 @@ export function CanvasFileView(
                 ? tr("canvas.emptyEditHint")
                 : tr("canvas.emptyViewHint")}
             </span>
-            {mode === "view" && (
+            {!readOnly && mode === "view" && (
               <button onClick={() => setMode("edit")}>
                 {tr("canvas.startEditing")}
               </button>

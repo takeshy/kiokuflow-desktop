@@ -6,10 +6,12 @@ import { parseWorkflowFile } from "./parser";
 
 export function WorkflowFileView({
   content,
+  readOnly = false,
   isDark,
   onChange,
 }: {
   content: string;
+  readOnly?: boolean;
   isDark: boolean;
   onChange: (content: string) => void;
 }) {
@@ -38,7 +40,7 @@ export function WorkflowFileView({
             <div className="workflow-file-error">
               <strong>Failed to parse workflow</strong>
               <span>{preview.error}</span>
-              <button type="button" onClick={() => setMode("yaml")}>Edit YAML</button>
+              <button type="button" onClick={() => setMode("yaml")}>{readOnly ? "View YAML" : "Edit YAML"}</button>
             </div>
           ) : (
             <MermaidCodeBlock code={preview.chart} isDark={isDark} />
@@ -48,6 +50,7 @@ export function WorkflowFileView({
         <textarea
           className="raw-editor widget-raw-editor workflow-file-source"
           value={content}
+          readOnly={readOnly}
           onChange={(event) => onChange(event.target.value)}
           spellCheck={false}
           aria-label="Workflow YAML"

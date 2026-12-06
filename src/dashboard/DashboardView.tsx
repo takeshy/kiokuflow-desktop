@@ -80,9 +80,10 @@ import {
   dashboardWidgetDefinition,
   dashboardWidgetFilePath,
   dashboardWidgetHasSettings,
-  isDashboardWidgetConfigured,
+  shouldKeepNewWidget,
+  type WidgetSettingsCloseAction,
 } from "./widgetRegistry";
-import { shouldPersistFileWidgetText } from "./fileWidgetPersistence";
+import { applyFileWidgetEdit, fileWidgetWriteKey, shouldPersistFileWidgetText } from "./fileWidgetPersistence";
 import {
   fileChangeMatchesWidget,
   fileWidgetHydrationReady,
@@ -650,6 +651,7 @@ export function DashboardView({
   directoryBase,
   workspaceBase,
   dashboardPath,
+  dashboardInstance = dashboardPath,
   startupPaths,
   onStartupFilesHandled,
   onRequireDashboard,
@@ -701,6 +703,7 @@ export function DashboardView({
   directoryBase: string;
   workspaceBase: string;
   dashboardPath?: string;
+  dashboardInstance?: string | number;
   startupPaths: string[] | null;
   onStartupFilesHandled: () => void;
   onRequireDashboard: () => void;
@@ -768,13 +771,19 @@ export function DashboardView({
   const handledEqualizeLayoutRequestRef = useRef(0);
   const handledSplitWidgetRequestRef = useRef(0);
   const handledPluginWidgetRequestRef = useRef(0);
-  const settingsFileRequest = useRef(0);
+  const selectionRequests = useRef(new Map<string, Promise<void | string>>());
+  const [selectionErrors, setSelectionErrors] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const requests = selectionRequests.current;
+    setSelectionErrors({});
+    return () => requests.clear();
+  }, [dashboardInstance, directoryBase, workspaceBase]);
   const hydratedFilePathsRef = useRef(new Set<string>());
-  const hydratedDashboardPathRef = useRef(dashboardPath);
-  hydratedDashboardPathRef.current = resetFileHydrationForDashboard(
+  const hydratedDashboardRef = useRef(dashboardInstance);
+  hydratedDashboardRef.current = resetFileHydrationForDashboard(
     hydratedFilePathsRef.current,
-    hydratedDashboardPathRef.current,
-    dashboardPath,
+    hydratedDashboardRef.current,
+    dashboardInstance,
   );
   const previousWorkspaceBaseRef = useRef(workspaceBase);
   const handledStartupFilesRef = useRef(false);
@@ -790,9 +799,44 @@ export function DashboardView({
   const pendingFileWritesRef = useRef(
     new Map<string, PendingFileWrite>(),
   );
-  const inFlightFileWritesRef = useRef(new Map<Promise<void>, PendingFileWrite>());
+  const inFlightFileWritesRef = useRef(new Map<string, { write: PendingFileWrite; promise: Promise<void> }>());
+  const [fileSaveErrors, setFileSaveErrors] = useState<Record<string, string>>({});
   const latestWidgetsRef = useRef(data.widgets);
   latestWidgetsRef.current = data.widgets;
+  function clearSelectionError(id: string) {
+    setSelectionErrors(current => {
+      if (!Object.hasOwn(current, id)) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
+
+  async function runWidgetSelection(
+    widget: DashboardWidget,
+    select: (isCurrent: () => boolean) => Promise<void>,
+  ) {
+    const requests = selectionRequests.current;
+    clearSelectionError(widget.id);
+    const isCurrent = () => {
+      if (!mountedRef.current || requests.get(widget.id) !== request) return false;
+      const current = latestWidgetsRef.current.find(item => item.id === widget.id);
+      return current?.type === widget.type &&
+        fileReadPathFromConfig(current.config) === fileReadPathFromConfig(widget.config) &&
+        dashboardWidgetFilePath(current) === dashboardWidgetFilePath(widget);
+    };
+    const request = Promise.resolve().then(() => select(isCurrent)).catch(error => {
+      if (isCurrent()) {
+        const message = error instanceof Error ? error.message : String(error);
+        setSelectionErrors(current => ({ ...current, [widget.id]: message }));
+        return message;
+      }
+    }).finally(() => {
+      if (requests.get(widget.id) === request) requests.delete(widget.id);
+    });
+    requests.set(widget.id, request);
+    await request;
+  }
   const [navigationVersion, setNavigationVersion] = useState(0);
   const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
   const [filePickerTargetId, setFilePickerTargetId] = useState<string | null>(
@@ -934,6 +978,39 @@ export function DashboardView({
     });
   }, [data.widgets, recordRecentFile]);
 
+  const saveWidgetFile = useCallback(async (fileKey: string) => {
+    const pending = pendingFileWritesRef.current;
+    const inFlight = inFlightFileWritesRef.current;
+    while (pending.has(fileKey) || inFlight.has(fileKey)) {
+      const active = inFlight.get(fileKey);
+      if (active) {
+        await active.promise;
+        continue;
+      }
+      const write = pending.get(fileKey)!;
+      const promise = persistFileWidgetWrite(write).then(() => {
+        if (pending.get(fileKey) === write) pending.delete(fileKey);
+        if (mountedRef.current) setFileSaveErrors(current => {
+          if (!Object.hasOwn(current, fileKey)) return current;
+          const next = { ...current };
+          delete next[fileKey];
+          return next;
+        });
+        window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
+        window.dispatchEvent(new CustomEvent("llm-hub:dashboard-data-changed", {
+          detail: { path: write.displayPath },
+        }));
+      }).catch(error => {
+        if (pending.get(fileKey) !== write) return;
+        const message = `Could not save ${write.displayPath}: ${error instanceof Error ? error.message : String(error)}`;
+        if (mountedRef.current) setFileSaveErrors(current => ({ ...current, [fileKey]: message }));
+        throw new Error(message);
+      }).finally(() => inFlight.delete(fileKey));
+      inFlight.set(fileKey, { write, promise });
+      await promise;
+    }
+  }, []);
+
   const updateFileWidget = useCallback(
     (
       widgetId: string,
@@ -951,8 +1028,14 @@ export function DashboardView({
           expectedFilePath,
         )
       ) return;
+      // Absolute references are opened through the read-only local-file API.
+      if (persistEdit && isFileRef(widget.config.file) && widget.config.file.scope === "absolute" &&
+          typeof next.content === "string" && next.content !== widget.config.content) return;
+      if (persistEdit && typeof next.content === "string" && next.content !== widget.config.content &&
+          selectionRequests.current.delete(widgetId)) {
+        setSelectionErrors(current => ({ ...current, [widgetId]: "File selection canceled because you edited this widget." }));
+      }
       const nextConfig = { ...widget.config, ...next };
-      updateWidget({ ...widget, config: nextConfig });
 
       const nextFileName = typeof nextConfig.fileName === "string"
         ? nextConfig.fileName
@@ -972,60 +1055,50 @@ export function DashboardView({
       if (nextFileName && nextContent) {
         recordRecentFile(nextFileName, nextContent, nextMode, nextFilePath);
       }
-      if (
-        persistEdit && nextFilePath &&
-        shouldPersistFileWidgetText(nextFileName, previousContent, next.content)
-      ) {
-        const existing = fileSaveTimersRef.current.get(widgetId);
-        if (existing) window.clearTimeout(existing);
-        const encrypted = nextConfig.encrypted === true;
-        const path = fileReadPathFromConfig(nextConfig);
-        const file = isFileRef(nextConfig.file) ? nextConfig.file : null;
-        if (!file) return;
-        const encryptedFile = isFileRef(nextConfig.file)
-          ? nextConfig.file
-          : undefined;
-        const encryptedSource = encrypted &&
-            typeof nextConfig.encryptedSourceContent === "string"
-          ? nextConfig.encryptedSourceContent
-          : undefined;
-        const password = encrypted && encryptedFile
-          ? rememberedFilePassword(encryptedFile)
-          : undefined;
-        if (encrypted && (!encryptedSource || !password)) {
-          console.warn(
-            "Encrypted File Widget auto-save is unavailable without its session password.",
-          );
-          return;
-        }
-        const pendingWrite: PendingFileWrite = {
-          file,
-          content: nextContent,
-          displayPath: nextFilePath,
-          encryptedSource,
-          password,
-        };
-        pendingFileWritesRef.current.set(widgetId, pendingWrite);
-        const timer = window.setTimeout(() => {
-          fileSaveTimersRef.current.delete(widgetId);
-          pendingFileWritesRef.current.delete(widgetId);
-          const writing = persistFileWidgetWrite(pendingWrite).then(() => {
-            window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
-            window.dispatchEvent(
-              new CustomEvent("llm-hub:dashboard-data-changed", {
-                detail: { path: nextFilePath },
-              }),
-            );
-          });
-          inFlightFileWritesRef.current.set(writing, pendingWrite);
-          void writing.catch((error) =>
-            console.warn("Dashboard file widget save failed", error)
-          ).finally(() => inFlightFileWritesRef.current.delete(writing));
-        }, 450);
-        fileSaveTimersRef.current.set(widgetId, timer);
+      const edited = { ...widget, config: nextConfig };
+      const file = nextConfig.file;
+      if (!persistEdit || !isFileRef(file) || !file.path || file.scope === "absolute" ||
+          !shouldPersistFileWidgetText(nextFileName, previousContent, next.content)) {
+        updateWidget(edited);
+        return;
       }
+      const fileKey = fileWidgetWriteKey(file, directoryBase, workspaceBase);
+      hydratedFilePathsRef.current.add(`${widgetId}:${file.path}`);
+      onChange(current => ({
+        ...current,
+        widgets: applyFileWidgetEdit(current.widgets, edited, fileKey, directoryBase, workspaceBase),
+      }));
+      const existing = fileSaveTimersRef.current.get(fileKey);
+      if (existing) window.clearTimeout(existing);
+      const encrypted = nextConfig.encrypted === true;
+      const encryptedSource = encrypted &&
+          typeof nextConfig.encryptedSourceContent === "string"
+        ? nextConfig.encryptedSourceContent
+        : undefined;
+      const password = encrypted
+        ? rememberedFilePassword(file)
+        : undefined;
+      if (encrypted && (!encryptedSource || !password)) {
+        console.warn(
+          "Encrypted File Widget auto-save is unavailable without its session password.",
+        );
+        return;
+      }
+      const pendingWrite: PendingFileWrite = {
+        file,
+        content: nextContent,
+        displayPath: file.path,
+        encryptedSource,
+        password,
+      };
+      pendingFileWritesRef.current.set(fileKey, pendingWrite);
+      const timer = window.setTimeout(() => {
+        fileSaveTimersRef.current.delete(fileKey);
+        void saveWidgetFile(fileKey).catch(() => { /* Reported on the widget and retained for retry. */ });
+      }, 450);
+      fileSaveTimersRef.current.set(fileKey, timer);
     },
-    [recordRecentFile, updateWidget],
+    [recordRecentFile, updateWidget, onChange, saveWidgetFile, directoryBase, workspaceBase],
   );
 
   const flushFileWrites = useCallback(async () => {
@@ -1034,38 +1107,26 @@ export function DashboardView({
     do {
       for (const timer of fileSaveTimersRef.current.values()) window.clearTimeout(timer);
       fileSaveTimersRef.current.clear();
-      const writes = [...pendingFileWritesRef.current.entries()].map(async ([id, pending]) => {
-        await persistFileWidgetWrite(pending);
-        if (pendingFileWritesRef.current.get(id) === pending) pendingFileWritesRef.current.delete(id);
-      });
-      await Promise.all([...inFlightFileWritesRef.current.keys(), ...writes]);
+      const ids = new Set([...pendingFileWritesRef.current.keys(), ...inFlightFileWritesRef.current.keys()]);
+      await Promise.all(Array.from(ids, saveWidgetFile));
     } while (pendingFileWritesRef.current.size || inFlightFileWritesRef.current.size);
-  }, []);
+  }, [saveWidgetFile]);
 
   useEffect(() => {
-    onRegisterFileFlush(flushFileWrites);
+    onRegisterFileFlush(async () => {
+      do {
+        const results = await Promise.all(selectionRequests.current.values());
+        const error = results.find(result => typeof result === "string");
+        if (error !== undefined) throw new Error(error);
+        await flushFileWrites();
+      } while (selectionRequests.current.size);
+    });
     return () => onRegisterFileFlush(null);
   }, [flushFileWrites, onRegisterFileFlush]);
 
   useEffect(() => () => {
-    for (const timer of fileSaveTimersRef.current.values()) {
-      window.clearTimeout(timer);
-    }
-    fileSaveTimersRef.current.clear();
-    for (const pending of pendingFileWritesRef.current.values()) {
-      void persistFileWidgetWrite(pending).then(() => {
-        window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
-        window.dispatchEvent(
-          new CustomEvent("llm-hub:dashboard-data-changed", {
-            detail: { path: pending.displayPath },
-          }),
-        );
-      }).catch((error) =>
-        console.warn("Dashboard file widget flush failed", error)
-      );
-    }
-    pendingFileWritesRef.current.clear();
-  }, []);
+    void flushFileWrites().catch(error => console.warn("Dashboard file widget flush failed", error));
+  }, [flushFileWrites]);
 
   const openFilePicker = useCallback(
     (targetId?: string) => {
@@ -1575,8 +1636,9 @@ export function DashboardView({
       filePath?: string,
       extraConfig: Record<string, unknown> = {},
       expectedFilePath?: string,
+      activate = true,
     ) => {
-      const targetWidget = data.widgets.find((widget) =>
+      const targetWidget = latestWidgetsRef.current.find((widget) =>
         widget.id === widgetId
       );
       const nextMode = isEditMode(targetWidget?.config.mode)
@@ -1596,10 +1658,12 @@ export function DashboardView({
         expectedFilePath,
         false,
       );
-      setActiveWidgetId(widgetId);
-      revealGenericFileWidget(widgetId);
+      if (activate) {
+        setActiveWidgetId(widgetId);
+        revealGenericFileWidget(widgetId);
+      }
     },
-    [data.widgets, revealGenericFileWidget, updateFileWidget],
+    [revealGenericFileWidget, updateFileWidget],
   );
 
   const resolveOpenedFile = useCallback(
@@ -1679,7 +1743,8 @@ export function DashboardView({
       )) return;
       const reloadBinaryFromDisk = isBinaryDocumentFileName(fileName);
       if (
-        !fileName || !filePath || (content && !reloadBinaryFromDisk) ||
+        !fileName || !filePath || (!reloadBinaryFromDisk && (content ||
+          (widget.config.content === "" && widget.config.contentRevision !== undefined))) ||
         docKindFor(fileName) === "external"
       ) return;
 
@@ -1701,6 +1766,9 @@ export function DashboardView({
             return;
           }
           const opened = await resolveOpenedFile(readPath, result);
+          const latest = latestWidgetsRef.current.find(item => item.id === widget.id);
+          if (!reloadBinaryFromDisk && (latest?.config.content !== widget.config.content ||
+              latest?.config.contentRevision !== widget.config.contentRevision)) return;
           openFileInWidget(
             widget.id,
             opened.fileName,
@@ -1736,7 +1804,7 @@ export function DashboardView({
         file.scope === "absolute" ? file.path : absolute(file.scope === "workspace" ? directoryBase : workspaceBase, file.path),
         target,
       );
-      const writing = [...pendingFileWritesRef.current.values(), ...inFlightFileWritesRef.current.values()];
+      const writing = [...pendingFileWritesRef.current.values(), ...Array.from(inFlightFileWritesRef.current.values(), active => active.write)];
       if (writing.some(write => matches(write.file))) {
         event.preventDefault();
         return;
@@ -1781,10 +1849,12 @@ export function DashboardView({
         const filePath = filePathFromConfig(widget.config);
         const readPath = fileReadPathFromConfig(widget.config);
         if (!fileChangeMatchesWidget([filePath, readPath], path)) continue;
-        const timer = fileSaveTimersRef.current.get(widget.id);
+        if (!isFileRef(widget.config.file)) continue;
+        const fileKey = fileWidgetWriteKey(widget.config.file, directoryBase, workspaceBase);
+        const timer = fileSaveTimersRef.current.get(fileKey);
         if (timer) window.clearTimeout(timer);
-        fileSaveTimersRef.current.delete(widget.id);
-        pendingFileWritesRef.current.delete(widget.id);
+        fileSaveTimersRef.current.delete(fileKey);
+        pendingFileWritesRef.current.delete(fileKey);
       }
     };
     const reloadChangedFile = (event: Event) => {
@@ -1796,10 +1866,12 @@ export function DashboardView({
         const readPath = fileReadPathFromConfig(widget.config);
         if (!fileChangeMatchesWidget([filePath, readPath], path)) continue;
 
-        const timer = fileSaveTimersRef.current.get(widget.id);
+        if (!isFileRef(widget.config.file)) continue;
+        const fileKey = fileWidgetWriteKey(widget.config.file, directoryBase, workspaceBase);
+        const timer = fileSaveTimersRef.current.get(fileKey);
         if (timer) window.clearTimeout(timer);
-        fileSaveTimersRef.current.delete(widget.id);
-        pendingFileWritesRef.current.delete(widget.id);
+        fileSaveTimersRef.current.delete(fileKey);
+        pendingFileWritesRef.current.delete(fileKey);
         hydratedFilePathsRef.current.delete(`${widget.id}:${filePath}`);
 
         void (async () => {
@@ -2453,12 +2525,12 @@ export function DashboardView({
     setMaximizedWidgetId(id);
   }, [dashboardPath, data.widgets]);
 
-  const closeWidgetSettings = useCallback(() => {
+  const closeWidgetSettings = useCallback((action: WidgetSettingsCloseAction) => {
     const id = settingsWidgetId;
     setSettingsWidgetId(null);
     if (id && id === pendingNewWidgetId) {
       const widget = data.widgets.find((item) => item.id === id);
-      if (widget && !isDashboardWidgetConfigured(widget)) {
+      if (widget && !shouldKeepNewWidget(widget, action)) {
         onChange({
           ...data,
           widgets: data.widgets.filter((item) => item.id !== id),
@@ -2553,9 +2625,7 @@ export function DashboardView({
     if (isFileWidgetType(widget.type)) {
       lastActiveFileWidgetIdRef.current = widget.id;
     }
-    const path = (isFileWidgetType(widget.type)
-      ? filePathFromConfig(widget.config)
-      : dashboardWidgetFilePath(widget)) ||
+    const path = dashboardWidgetFilePath(widget) ||
       (typeof widget.config.fileName === "string"
         ? widget.config.fileName
         : "");
@@ -2725,6 +2795,10 @@ export function DashboardView({
           )}
           {data.widgets.map((widget) => (
             (() => {
+              const file = isFileRef(widget.config.file) ? widget.config.file : null;
+              const readOnlyFile = file?.scope === "absolute";
+              const fileSaveError = file && !readOnlyFile
+                ? fileSaveErrors[fileWidgetWriteKey(file, directoryBase, workspaceBase)] : undefined;
               const widgetFilePath = filePathFromConfig(widget.config);
               const widgetFileName = typeof widget.config.fileName === "string"
                 ? widget.config.fileName
@@ -2733,10 +2807,10 @@ export function DashboardView({
                 ? widget.config.content
                 : documentMarkdown;
               const widgetMode = widget.config.mode === "preview" ||
-                  widget.config.mode === "wysiwyg" ||
+                  (!readOnlyFile && widget.config.mode === "wysiwyg") ||
                   widget.config.mode === "raw"
                 ? widget.config.mode
-                : readFileMode(widgetFileName);
+                : readOnlyFile ? "preview" : readFileMode(widgetFileName);
               const fileIsMarkdown =
                 widgetFileName.toLowerCase().endsWith(".md") ||
                 widgetFileName.toLowerCase().endsWith(".markdown");
@@ -2855,7 +2929,7 @@ export function DashboardView({
                 try {
                   // Flush the current editor state before the external browser
                   // reads the file from disk.
-                  await writeFileRef(targetFile, widgetContent);
+                  if (targetFile.scope !== "absolute") await flushFileWrites();
                   await openHTMLFileRefInBrowser(targetFile);
                 } catch (error) {
                   console.error(error);
@@ -2872,7 +2946,7 @@ export function DashboardView({
                   : null;
                 if (!fileIsMarkdown || !sourceFile) return;
                 try {
-                  await writeFileRef(sourceFile, widgetContent);
+                  if (sourceFile.scope !== "absolute") await flushFileWrites();
                   const title =
                     widgetFileName.replace(/\.(?:md|markdown)$/i, "") ||
                     "document";
@@ -3031,6 +3105,7 @@ export function DashboardView({
                           >
                             {widgetFilePath || widgetFileName}
                           </span>
+                          {readOnlyFile && <small>{tr("doc.readOnly")}</small>}
                         </div>
                       )
                       : <span />}
@@ -3051,6 +3126,7 @@ export function DashboardView({
                                   onClick={() =>
                                     updateFileConfig({ mode: item.key })}
                                   title={item.label}
+                                  disabled={readOnlyFile && item.key === "wysiwyg"}
                                 >
                                   <Icon size={15} />
                                   <span>{item.label}</span>
@@ -3382,6 +3458,7 @@ export function DashboardView({
                                     <button
                                       key={item.key}
                                       type="button"
+                                      disabled={readOnlyFile && item.key === "wysiwyg"}
                                       onClick={() => {
                                         updateFileConfig({ mode: item.key });
                                         setMoreOpenId(null);
@@ -3536,7 +3613,7 @@ export function DashboardView({
                             onClick={() => {
                               if (
                                 isFileWidgetType(widget.type) &&
-                                docKindFor(widgetFileName) === "kanban"
+                                !readOnlyFile && docKindFor(widgetFileName) === "kanban"
                               ) {
                                 setKanbanEditRequests((current) => ({
                                   ...current,
@@ -3742,6 +3819,12 @@ export function DashboardView({
                       <UnknownDashboardWidget widget={widget} />
                     )}
                   </div>
+                  {fileSaveError && (
+                    <div role="alert" className="dashboard-widget-error">{fileSaveError}</div>
+                  )}
+                  {selectionErrors[widget.id] && settingsWidgetId !== widget.id && (
+                    <div role="alert" className="dashboard-widget-error">{selectionErrors[widget.id]}</div>
+                  )}
                   {!isMaximized && (
                     <button
                       type="button"
@@ -3839,31 +3922,39 @@ export function DashboardView({
         return widget
           ? (
             <WidgetSettingsPanel
+              key={widget.id}
               widget={widget}
               chatSettings={chatSettings}
               directoryBase={directoryBase}
               filesBase={workspaceBase}
-              onSelectFile={async (file) => {
-                const request = ++settingsFileRequest.current;
+              selectionError={selectionErrors[widget.id]}
+              runSelection={select => runWidgetSelection(widget, select)}
+              onSelectFile={async (file, isCurrent) => {
                 const expectedPath = fileReadPathFromConfig(widget.config);
-                try {
-                  await flushFileWrites();
-                  const result = await readFileRef(file);
-                  if (request !== settingsFileRequest.current) return;
-                  if (!result) throw new Error(`Cannot read file: ${file.path}`);
-                  const opened = await resolveOpenedFile(file, result);
-                  if (!mountedRef.current || request !== settingsFileRequest.current) return;
-                  openFileInWidget(widget.id, opened.fileName, opened.content, readFileMode(opened.fileName),
-                    opened.filePath, opened.extraConfig, expectedPath);
-                } catch (error) {
-                  if (request === settingsFileRequest.current) throw error;
+                await flushFileWrites();
+                if (!isCurrent()) return;
+                const result = await readFileRef(file);
+                if (!isCurrent()) return;
+                if (!result) throw new Error(`Cannot read file: ${file.path}`);
+                const opened = await resolveOpenedFile(file, result);
+                if (!isCurrent()) return;
+                const editor = gridRef.current?.querySelector(`[data-widget-id="${CSS.escape(widget.id)}"] .wysiwyg-host`);
+                if (editor && !editor.dispatchEvent(new Event("llm-hub:check-editor-draft", { cancelable: true }))) {
+                  throw new Error("File selection canceled because you edited this widget.");
                 }
+                flushSync(() => openFileInWidget(widget.id, opened.fileName, opened.content, readFileMode(opened.fileName),
+                  opened.filePath, opened.extraConfig, expectedPath, false));
               }}
               onChange={(config) => {
-                if (fileReadPathFromConfig(config) !== fileReadPathFromConfig(widget.config)) {
-                  settingsFileRequest.current++;
+                if (fileReadPathFromConfig(config) !== fileReadPathFromConfig(widget.config) ||
+                    dashboardWidgetFilePath({ ...widget, config }) !== dashboardWidgetFilePath(widget)) {
+                  selectionRequests.current.delete(widget.id);
+                  clearSelectionError(widget.id);
                 }
-                updateWidget({ ...widget, config });
+                onChange(current => ({
+                  ...current,
+                  widgets: current.widgets.map(item => item.id === widget.id ? { ...item, config } : item),
+                }));
               }}
               onTitleChange={(title) => updateWidget({ ...widget, title })}
               dashboardFileName={dashboardPath}

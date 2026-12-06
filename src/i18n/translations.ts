@@ -415,6 +415,7 @@ export interface TranslationStrings {
   // Document placeholders
   "doc.openHtml": string;
   "doc.openImage": string;
+  "doc.readOnly": string;
   "doc.openText": string;
   "doc.previewUnsupported": string;
   "doc.openExternal": string;
@@ -979,6 +980,7 @@ const en: TranslationStrings = {
 
   "doc.openHtml": "Open an HTML file.",
   "doc.openImage": "Open an image file.",
+  "doc.readOnly": "Read-only",
   "doc.openText": "Text file",
   "doc.previewUnsupported": "This file type cannot be previewed in the app.",
   "doc.openExternal": "Open in external app",
@@ -1536,6 +1538,7 @@ const ja: TranslationStrings = {
 
   "doc.openHtml": "HTML ファイルを開いてください。",
   "doc.openImage": "画像ファイルを開いてください。",
+  "doc.readOnly": "読み取り専用",
   "doc.openText": "テキストファイル",
   "doc.previewUnsupported":
     "このファイル形式はアプリ内でプレビューできません。",

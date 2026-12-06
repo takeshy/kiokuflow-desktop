@@ -5,10 +5,12 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   Bot,
   CalendarDays,
@@ -191,6 +193,8 @@ import {
 import { AgentSkillsSettings } from "./skills/AgentSkillsSettings";
 import { APP_NAME } from "./appIdentity";
 import { isBinaryDocumentFileName } from "./dashboard/documentKind";
+import { createDashboardSaveQueue } from "./dashboard/dashboardSaveQueue";
+import { persistedFileWidgetConfig } from "./dashboard/fileWidgetPersistence";
 import {
   configureOrUnlockHistoryEncryption,
   historyEncryptionConfigured,
@@ -365,12 +369,7 @@ function persistenceDashboard(dashboard: DashboardData): DashboardData {
     ...dashboard,
     widgets: dashboard.widgets.map((widget) => {
       if (widget.type === "file" || widget.type === "markdown") {
-        const config = { ...widget.config };
-        delete config.path;
-        delete config.filePath;
-        delete config.fileName;
-        delete config.content;
-        return { ...widget, config };
+        return { ...widget, config: persistedFileWidgetConfig(widget.config) };
       }
       const fileName = typeof widget.config.fileName === "string"
         ? widget.config.fileName
@@ -395,7 +394,7 @@ function persistenceDashboard(dashboard: DashboardData): DashboardData {
 }
 
 // History needs text contents for a useful diff, while normal Dashboard
-// persistence intentionally omits File widget contents. Keep only text here;
+// persistence omits the contents of file-backed widgets. Keep only text here;
 // binary data URLs remain excluded.
 function historyDashboard(dashboard: DashboardData): DashboardData {
   const persisted = persistenceDashboard(dashboard);
@@ -1088,6 +1087,7 @@ export default function App() {
   const [dashboardFiles, setDashboardFiles] = useState<DashboardFileEntry[]>(
     [],
   );
+  const [dashboardInstance, setDashboardInstance] = useState(0);
   const [activeDashboardPath, setActiveDashboardPath] = useState("");
   const [homeDashboardPath, setHomeDashboardPath] = useState("");
   const [dashboardChoiceRequest, setDashboardChoiceRequest] = useState(0);
@@ -1095,6 +1095,9 @@ export default function App() {
   const [dashboardRaw, setDashboardRaw] = useState(() =>
     serializeDashboard(readDashboard())
   );
+  const [renamingDashboardPath, setRenamingDashboardPath] = useState<string | null>(null);
+  const dashboardRename = useRef<Promise<void> | null>(null);
+  const [deletingDashboardPath, setDeletingDashboardPath] = useState<string | null>(null);
   const [dashboardError, setDashboardError] = useState("");
   const [dashboardHistoryVersion, setDashboardHistoryVersion] = useState(0);
   const [activeLayoutDirection, setActiveLayoutDirection] = useState<
@@ -1409,8 +1412,8 @@ export default function App() {
   const dashboardFutureRef = useRef<DashboardData[]>([]);
   const loadingDashboardRef = useRef(false);
   const dashboardLastChangeRef = useRef(0);
-  const dashboardSaveTimerRef = useRef<number | null>(null);
-  const dashboardRawSaveTimerRef = useRef<number | null>(null);
+  const dashboardSaves = useMemo(createDashboardSaveQueue, []);
+  const dashboardNavigation = useRef(0);
   const discordAutostartRef = useRef(false);
   const projectsLoadedRef = useRef(false);
   const lastCheckpointHashRef = useRef<string>("");
@@ -1421,6 +1424,14 @@ export default function App() {
   }, []);
   const dashboardSnapshotRef = useRef({ path: activeDashboardPath, dashboard, rawMode: dashboardRawMode, raw: dashboardRaw });
   dashboardSnapshotRef.current = { path: activeDashboardPath, dashboard, rawMode: dashboardRawMode, raw: dashboardRaw };
+  const flushDashboardWrites = useCallback(
+    () => dashboardSaves.flush(() => dashboardFileFlushRef.current?.()),
+    [dashboardSaves],
+  );
+  const flushOutgoingDashboard = useCallback(async () => {
+    if (dashboardRename.current) await dashboardRename.current;
+    await flushDashboardWrites();
+  }, [flushDashboardWrites]);
   const selectedRAG = chatSettings.selectedRagSetting
     ? chatSettings.ragSettings[chatSettings.selectedRagSetting]
     : undefined;
@@ -1472,6 +1483,7 @@ export default function App() {
 
   const replaceDashboard = useCallback((next: DashboardData, path = "") => {
     loadingDashboardRef.current = true;
+    setDashboardInstance(value => value + 1);
     setDashboard(next);
     setDashboardRaw(serializeDashboard(next));
     setDashboardError("");
@@ -1486,9 +1498,19 @@ export default function App() {
     }, 0);
   }, []);
 
+  const resetDashboardCommands = useCallback(() => {
+    setAddWidgetRequest((current) => ({ ...current, id: 0 }));
+    setEqualizeLayoutRequest((current) => ({ ...current, id: 0 }));
+    setSplitWidgetRequest((current) => ({ ...current, id: 0 }));
+    setOpenPathRequest({ id: 0, file: null });
+    setOpenFilePickerRequest(0);
+    setPluginWidgetRequest({ id: 0, type: "", config: {} });
+    setDashboardChoiceRequest(0);
+  }, []);
+
   const handleNativeFileOpen = useMemo(() => createFileOpenHandler({
     prepare: async (request) => {
-      await dashboardFileFlushRef.current?.();
+      await flushOutgoingDashboard();
       const current = dashboardSnapshotRef.current;
       if (current.path && current.path !== SINGLE_DASHBOARD) {
         if (current.rawMode) await writeWorkspaceFile(current.path, current.raw);
@@ -1505,21 +1527,14 @@ export default function App() {
       setActiveChatFile(null);
       replaceDashboard(singleDashboard(), SINGLE_DASHBOARD);
       setDashboardStartupPaths([request.path]);
-      // The new DashboardView must not replay commands from the previous view.
-      setAddWidgetRequest((current) => ({ ...current, id: 0 }));
-      setEqualizeLayoutRequest((current) => ({ ...current, id: 0 }));
-      setSplitWidgetRequest((current) => ({ ...current, id: 0 }));
-      setOpenPathRequest({ id: 0, file: null });
-      setOpenFilePickerRequest(0);
-      setPluginWidgetRequest({ id: 0, type: "", config: {} });
-      setDashboardChoiceRequest(0);
+      resetDashboardCommands();
       // A new webview component resets startup/hydration refs even when the
       // same file is reopened in the existing single Dashboard.
       setNativeFileOpenVersion(request.id);
     },
     acknowledge: acknowledgeFileOpenRequest,
     onError: (error) => setDashboardError(error instanceof Error ? error.message : String(error)),
-  }), [replaceDashboard]);
+  }), [replaceDashboard, flushOutgoingDashboard, resetDashboardCommands]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1548,19 +1563,31 @@ export default function App() {
     return files;
   }, []);
 
-  const openDashboardFile = useCallback(async (path: string) => {
-    const keys = dashboardSessionKeys(workspaceState.activeWorkspaceId);
-    const loaded = path === SINGLE_DASHBOARD
-      ? singleDashboard(parseDashboard(localStorage.getItem(keys.single) || "") ?? defaultDashboard())
-      : await loadDashboard(path);
-    if (!loaded) {
-      setDashboardError(`Cannot parse dashboard: ${path}`);
+  const openDashboardFile = useCallback(async (path: string, leavingDashboard = true) => {
+    const navigation = ++dashboardNavigation.current;
+    try {
+      const reloading = leavingDashboard && dashboardSnapshotRef.current.path === path;
+      if (reloading) await flushOutgoingDashboard();
+      const beforeLoad = dashboardSnapshotRef.current;
+      const keys = dashboardSessionKeys(workspaceState.activeWorkspaceId);
+      const loaded = path === SINGLE_DASHBOARD
+        ? singleDashboard(parseDashboard(localStorage.getItem(keys.single) || "") ?? defaultDashboard())
+        : await loadDashboard(path);
+      if (!loaded) throw new Error(`Cannot parse dashboard: ${path}`);
+      if (leavingDashboard) await flushOutgoingDashboard();
+      if (navigation !== dashboardNavigation.current) return false;
+      const current = dashboardSnapshotRef.current;
+      if (reloading && (current.dashboard !== beforeLoad.dashboard || current.raw !== beforeLoad.raw)) return true;
+      replaceDashboard(loaded, path);
+      localStorage.setItem(keys.last, path);
+      return true;
+    } catch (error) {
+      if (navigation === dashboardNavigation.current) {
+        setDashboardError(error instanceof Error ? error.message : String(error));
+      }
       return false;
     }
-    replaceDashboard(loaded, path);
-    localStorage.setItem(keys.last, path);
-    return true;
-  }, [workspaceState.activeWorkspaceId, replaceDashboard]);
+  }, [workspaceState.activeWorkspaceId, replaceDashboard, flushOutgoingDashboard]);
 
   const undoDashboard = useCallback(() => {
     const previous = dashboardPastRef.current.at(-1);
@@ -1609,20 +1636,10 @@ export default function App() {
     setWorkspaceState(state);
   }, []);
 
-  const prepareProjectChange = useCallback(() => {
-    if (dashboardSaveTimerRef.current !== null) {
-      window.clearTimeout(dashboardSaveTimerRef.current);
-    }
-    if (dashboardRawSaveTimerRef.current !== null) {
-      window.clearTimeout(dashboardRawSaveTimerRef.current);
-    }
-    dashboardSaveTimerRef.current = null;
-    dashboardRawSaveTimerRef.current = null;
-  }, []);
-
   const changeProjectDirectory = useCallback(async (path: string) => {
-    prepareProjectChange();
     try {
+      await flushOutgoingDashboard();
+      dashboardNavigation.current++;
       const state = await setWorkspaceDirectory(path);
       applyWorkspaceState(state);
       window.dispatchEvent(new Event("llm-hub:workspace-changed"));
@@ -1630,7 +1647,7 @@ export default function App() {
     } catch (error) {
       setDashboardError(error instanceof Error ? error.message : String(error));
     }
-  }, [applyWorkspaceState, prepareProjectChange]);
+  }, [applyWorkspaceState, flushOutgoingDashboard]);
 
   useEffect(() => {
     if (projectsLoadedRef.current) return;
@@ -1985,7 +2002,7 @@ export default function App() {
         replaceDashboard(singleDashboard(), SINGLE_DASHBOARD);
         localStorage.setItem(keys.single, serializeDashboard(singleDashboard()));
       } else if (restoreSingle) {
-        await openDashboardFile(SINGLE_DASHBOARD);
+        await openDashboardFile(SINGLE_DASHBOARD, false);
       } else {
         replaceDashboard(workspaceState.activeWorkspaceId ? defaultDashboard() : readDashboard(), "");
       }
@@ -1998,7 +2015,7 @@ export default function App() {
         if (!associatedLaunch && !restoreSingle) {
           const preferred = localStorage.getItem(keys.last) || home;
           const target = files.find((file) => file.path === preferred)?.path || files[0]?.path;
-          if (target) await openDashboardFile(target);
+          if (target) await openDashboardFile(target, false);
           else {
             const path = "Dashboards/home.dashboard";
             const data = defaultDashboard();
@@ -2041,61 +2058,33 @@ export default function App() {
     }
   }, [dashboardContextReady, workspaceState.activeWorkspaceId, activeDashboardPath, dashboard]);
 
-  useEffect(() => {
-    if (
-      !activeDashboardPath || activeDashboardPath === SINGLE_DASHBOARD || loadingDashboardRef.current || dashboardRawMode
-    ) return;
-    const id = window.setTimeout(() => {
-      void saveDashboard(activeDashboardPath, persistenceDashboard(dashboard))
-        .then(() => {
-          if (!dashboardRawMode) {
-            setDashboardRaw(
-              serializeDashboard(persistenceDashboard(dashboard)),
-            );
-          }
-          setSavedAt(new Date());
-        }).catch((error) =>
-          setDashboardError(
-            error instanceof Error ? error.message : String(error),
-          )
-        );
-    }, 450);
-    dashboardSaveTimerRef.current = id;
-    return () => {
-      window.clearTimeout(id);
-      if (dashboardSaveTimerRef.current === id) {
-        dashboardSaveTimerRef.current = null;
-      }
-    };
-  }, [activeDashboardPath, dashboard, dashboardRawMode]);
-
-  useEffect(() => {
-    if (!dashboardRawMode || !activeDashboardPath || activeDashboardPath === SINGLE_DASHBOARD) return;
-    const id = window.setTimeout(() => {
-      const parsed = parseDashboard(dashboardRaw);
-      if (!parsed) {
-        setDashboardError("Cannot parse this dashboard YAML.");
-        return;
-      }
-      setDashboard(parsed);
-      void writeWorkspaceFile(activeDashboardPath, dashboardRaw).then(() => {
-        setSavedAt(new Date());
-        setDashboardError("");
+  const dashboardSaveValue = dashboardRawMode ? dashboardRaw : dashboard;
+  useLayoutEffect(() => {
+    if (!activeDashboardPath || activeDashboardPath === SINGLE_DASHBOARD || activeDashboardPath === deletingDashboardPath ||
+      activeDashboardPath === renamingDashboardPath || loadingDashboardRef.current) return;
+    const raw = typeof dashboardSaveValue === "string";
+    return dashboardSaves.schedule(async () => {
+      if (typeof dashboardSaveValue === "string") {
+        const parsed = parseDashboard(dashboardSaveValue);
+        if (!parsed) throw new Error("Cannot parse this dashboard YAML.");
+        await writeWorkspaceFile(activeDashboardPath, dashboardSaveValue);
+        const current = dashboardSnapshotRef.current;
+        if (current.path === activeDashboardPath && current.rawMode && current.raw === dashboardSaveValue) {
+          setDashboard(parsed);
+          setDashboardError("");
+        }
         window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
-      }).catch((error) =>
-        setDashboardError(
-          error instanceof Error ? error.message : String(error),
-        )
-      );
-    }, 500);
-    dashboardRawSaveTimerRef.current = id;
-    return () => {
-      window.clearTimeout(id);
-      if (dashboardRawSaveTimerRef.current === id) {
-        dashboardRawSaveTimerRef.current = null;
+      } else {
+        const stored = persistenceDashboard(dashboardSaveValue);
+        await saveDashboard(activeDashboardPath, stored);
+        const current = dashboardSnapshotRef.current;
+        if (current.path === activeDashboardPath && !current.rawMode && current.dashboard === dashboardSaveValue) {
+          setDashboardRaw(serializeDashboard(stored));
+        }
       }
-    };
-  }, [activeDashboardPath, dashboardRaw, dashboardRawMode]);
+      setSavedAt(new Date());
+    }, raw ? 500 : 450, error => setDashboardError(error instanceof Error ? error.message : String(error)));
+  }, [activeDashboardPath, dashboardSaveValue, dashboardSaves, deletingDashboardPath, renamingDashboardPath]);
 
   useEffect(() => {
     if (dashboardRawMode && activeDashboardPath) {
@@ -2645,17 +2634,19 @@ export default function App() {
               onDoubleClick={() => setFileTreeWidth(DEFAULT_FILE_TREE_WIDTH)}
             />
           )}
-          <section className="editor-frame">
+          <section className="editor-frame" inert={deletingDashboardPath !== null}>
             <DashboardToolbar
               key={`toolbar:${nativeFileOpenVersion}`}
               files={dashboardFiles}
+              renaming={renamingDashboardPath !== null}
               singleMode={activeDashboardPath === SINGLE_DASHBOARD}
               dashboardChoiceRequest={dashboardChoiceRequest}
               onChooseDashboard={async (path) => {
                 const target = await loadDashboard(path);
                 if (!target) throw new Error(`Cannot parse dashboard: ${path}`);
                 if (target.widgets.length >= 100) throw new Error("This Dashboard is full. Choose another Dashboard or create one.");
-                const next = carrySingleFile(target, dashboard);
+                await flushOutgoingDashboard();
+                const next = carrySingleFile(target, dashboardSnapshotRef.current.dashboard);
                 await saveDashboard(path, persistenceDashboard(next));
                 replaceDashboard(next, path);
                 setEqualizeLayoutRequest((value) => ({ id: value.id + 1, direction: activeLayoutDirectionRef.current }));
@@ -2672,10 +2663,12 @@ export default function App() {
               onSelect={(path) => void openDashboardFile(path)}
               onCreate={async (name) => {
                 try {
+                  await flushOutgoingDashboard();
                   const created = await createDashboard(name);
                   await refreshDashboardFiles();
+                  await flushOutgoingDashboard();
                   const next = activeDashboardPath === SINGLE_DASHBOARD
-                    ? carrySingleFile(created.data, dashboard) : created.data;
+                    ? carrySingleFile(created.data, dashboardSnapshotRef.current.dashboard) : created.data;
                   await saveDashboard(created.path, persistenceDashboard(next));
                   replaceDashboard(next, created.path);
                   if (activeDashboardPath === SINGLE_DASHBOARD) {
@@ -2688,33 +2681,45 @@ export default function App() {
                   throw error;
                 }
               }}
-              onRename={(name) => {
+              onRename={async (name) => {
+                if (dashboardRename.current) return dashboardRename.current;
                 const previous = activeDashboardPath;
-                void renameDashboard(previous, name).then(async (path) => {
-                  setActiveDashboardPath(path);
-                  if (homeDashboardPath === previous) {
-                    const key = `gemihub-desktop:home-dashboard:${
-                      encodeURIComponent(workspaceState.activeWorkspaceId)
-                    }`;
-                    localStorage.setItem(key, path);
-                    setHomeDashboardPath(path);
+                dashboardNavigation.current++;
+                const rename = async () => {
+                  await flushDashboardWrites();
+                  // Later edits must be saved against the name returned by the backend.
+                  flushSync(() => setRenamingDashboardPath(previous));
+                  try {
+                    const path = await renameDashboard(previous, name);
+                    flushSync(() => setActiveDashboardPath(current => current === previous ? path : current));
+                    if (homeDashboardPath === previous) {
+                      localStorage.setItem(dashboardSessionKeys(workspaceState.activeWorkspaceId).home, path);
+                      setHomeDashboardPath(path);
+                    }
+                  } finally {
+                    flushSync(() => setRenamingDashboardPath(null));
                   }
                   await refreshDashboardFiles();
-                }).catch((error) =>
-                  setDashboardError(
-                    error instanceof Error ? error.message : String(error),
-                  )
-                );
+                };
+                dashboardRename.current = rename();
+                try {
+                  await dashboardRename.current;
+                } finally {
+                  dashboardRename.current = null;
+                }
               }}
               onDelete={() => {
                 if (
                   !confirm("Delete this dashboard? This cannot be undone.")
                 ) return;
                 const removing = activeDashboardPath;
-                void removeDashboard(removing).then(async () => {
+                // Cancel the queued dashboard snapshot before deleting, and let any
+                // write already in flight finish. Linked files still need their edits.
+                flushSync(() => setDeletingDashboardPath(removing));
+                void flushOutgoingDashboard().then(() => removeDashboard(removing)).then(async () => {
+                  replaceDashboard(defaultDashboard(), "");
                   const files = await refreshDashboardFiles();
-                  const next = files.find((file) => file.path !== removing) ||
-                    files[0];
+                  const next = files.find((file) => file.path !== removing);
                   if (next) {
                     if (homeDashboardPath === removing) {
                       const key = `gemihub-desktop:home-dashboard:${
@@ -2723,13 +2728,13 @@ export default function App() {
                       localStorage.setItem(key, next.path);
                       setHomeDashboardPath(next.path);
                     }
-                    await openDashboardFile(next.path);
-                  } else replaceDashboard(defaultDashboard(), "");
+                    await openDashboardFile(next.path, false);
+                  }
                 }).catch((error) =>
                   setDashboardError(
                     error instanceof Error ? error.message : String(error),
                   )
-                );
+                ).finally(() => setDeletingDashboardPath(null));
               }}
               onSetHome={() => {
                 if (!activeDashboardPath) return;
@@ -2771,11 +2776,15 @@ export default function App() {
               }}
               onToggleRaw={() => {
                 if (!dashboardRawMode) {
-                  setDashboardRaw(
-                    serializeDashboard(persistenceDashboard(dashboard)),
-                  );
-                  setDashboardError("");
-                  setDashboardRawMode(true);
+                  const navigation = ++dashboardNavigation.current;
+                  void flushOutgoingDashboard().then(() => {
+                    const current = dashboardSnapshotRef.current;
+                    if (navigation !== dashboardNavigation.current || current.path !== activeDashboardPath) return;
+                    resetDashboardCommands();
+                    setDashboardRaw(serializeDashboard(persistenceDashboard(current.dashboard)));
+                    setDashboardError("");
+                    setDashboardRawMode(true);
+                  }).catch(error => setDashboardError(error instanceof Error ? error.message : String(error)));
                   return;
                 }
                 const parsed = parseDashboard(dashboardRaw);
@@ -2879,6 +2888,7 @@ export default function App() {
                   chatSettings={chatSettings}
                   directoryBase={workspacePath}
                   workspaceBase={directoryBase}
+                  dashboardInstance={dashboardInstance}
                   dashboardPath={activeDashboardPath}
                   startupPaths={dashboardStartupPaths}
                   pluginWidgetRequest={pluginWidgetRequest}

@@ -66,6 +66,41 @@ func TestWorkspaceFileAPIUsesEntireWorkspace(t *testing.T) {
 	}
 }
 
+func TestTryCreateWorkspaceFileDoesNotReplaceExistingFile(t *testing.T) {
+	workspace := t.TempDir()
+	app := NewApp()
+	app.workspaceState = testWorkspaceState(t, workspace)
+	type result struct {
+		content string
+		created bool
+		err     error
+	}
+	results := make(chan result, 2)
+	for _, content := range []string{"first draft", "second draft"} {
+		go func() {
+			created, err := app.TryCreateWorkspaceFile("Notes/New Note.md", content)
+			results <- result{content, created, err}
+		}()
+	}
+	var winner string
+	for range 2 {
+		result := <-results
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		if result.created {
+			if winner != "" {
+				t.Fatal("both creates succeeded")
+			}
+			winner = result.content
+		}
+	}
+	body, err := os.ReadFile(filepath.Join(workspace, "Notes", "New Note.md"))
+	if err != nil || winner == "" || string(body) != winner {
+		t.Fatalf("saved %q, expected winning draft %q: %v", body, winner, err)
+	}
+}
+
 func TestListWorkspaceDirectoryFilesScopesTheWalk(t *testing.T) {
 	workspace := t.TempDir()
 	app := NewApp()

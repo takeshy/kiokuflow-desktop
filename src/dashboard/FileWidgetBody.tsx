@@ -126,6 +126,7 @@ function SearchableRawEditor({
   onKeyDown,
   textareaRef,
   ariaLabel,
+  readOnly = false,
 }: {
   value: string;
   query: string;
@@ -135,6 +136,7 @@ function SearchableRawEditor({
   onKeyDown?: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   ariaLabel: string;
+  readOnly?: boolean;
 }) {
   const [showLineNumbers, setShowLineNumbers] = useState(() =>
     localStorage.getItem("gemihub-editor-line-numbers") !== "false"
@@ -208,6 +210,7 @@ function SearchableRawEditor({
         ref={textareaRef}
         className="raw-editor widget-raw-editor"
         value={value}
+        readOnly={readOnly}
         onChange={(event) => onChange(event.target.value)}
         onContextMenu={onContextMenu}
         onKeyDown={onKeyDown}
@@ -490,6 +493,7 @@ export function FileWidgetBody({
 }) {
   const { t: tr, language } = useI18n();
   const storedFile = isFileRef(widget.config.file) ? widget.config.file : null;
+  const readOnly = storedFile?.scope === "absolute";
   const filePath = storedFile?.path || "";
   const effectiveFilePath = filePath;
   const fileName = typeof widget.config.fileName === "string"
@@ -501,7 +505,7 @@ export function FileWidgetBody({
     fallbackContent,
   );
   const markdownMode: MarkdownMode =
-    widget.config.mode === "preview" || widget.config.mode === "wysiwyg" ||
+    widget.config.mode === "preview" || (!readOnly && widget.config.mode === "wysiwyg") ||
       widget.config.mode === "raw"
       ? widget.config.mode
       : "preview";
@@ -609,8 +613,8 @@ export function FileWidgetBody({
   const speechSuffixRef = useRef("");
   const [speechInput, setSpeechInput] = useState("");
   const [speechDiagnostic, setSpeechDiagnostic] = useState("Ready");
-  const speechEditable = kind === "text" ||
-    (kind === "markdown" && markdownMode === "raw");
+  const speechEditable = !readOnly && (kind === "text" ||
+    (kind === "markdown" && markdownMode === "raw"));
   const speechContentConfig = (content: string) => ({
     ...widget.config,
     fileName,
@@ -2002,6 +2006,9 @@ export function FileWidgetBody({
     if (kind === "canvas") {
       return (
         <CanvasFileView
+          key={downloadPath}
+          revision={widget.config.contentRevision}
+          readOnly={readOnly}
           content={documentContent}
           path={filePath || fileName}
           isDark={isDark}
@@ -2015,6 +2022,8 @@ export function FileWidgetBody({
     if (kind === "base") {
       return (
         <BaseFileView
+          key={downloadPath}
+          readOnly={readOnly}
           content={documentContent}
           path={filePath || fileName}
           isDark={isDark}
@@ -2028,6 +2037,8 @@ export function FileWidgetBody({
     if (kind === "kanban") {
       return (
         <KanbanFileView
+          key={downloadPath}
+          readOnly={readOnly}
           content={documentContent}
           path={filePath || fileName}
           editRequest={kanbanEditRequest}
@@ -2043,6 +2054,8 @@ export function FileWidgetBody({
     if (kind === "workflow") {
       return (
         <WorkflowFileView
+          key={downloadPath}
+          readOnly={readOnly}
           content={documentContent}
           isDark={isDark}
           onChange={(content) =>
@@ -2114,7 +2127,8 @@ export function FileWidgetBody({
             })}
           onContextMenu={(event) =>
             selectionActionsAvailable && handleTextareaContextMenu(event)}
-          onKeyDown={handleSpeechEditorKeyDown}
+          readOnly={readOnly}
+          onKeyDown={readOnly ? undefined : handleSpeechEditorKeyDown}
           ariaLabel={tr("doc.openText")}
         />
       );
@@ -2218,7 +2232,8 @@ export function FileWidgetBody({
           })}
         onContextMenu={(event) =>
           selectionActionsAvailable && handleTextareaContextMenu(event)}
-        onKeyDown={handleSpeechEditorKeyDown}
+        readOnly={readOnly}
+        onKeyDown={readOnly ? undefined : handleSpeechEditorKeyDown}
         ariaLabel="Raw Markdown"
       />
     );

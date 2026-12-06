@@ -1,6 +1,6 @@
 import { test } from "vitest";
 import { assertEquals } from "../testing/assert";
-import { dashboardPluginWidgetForPath, dashboardWidgetDefinition, dashboardWidgetFilePath, dashboardWidgetHasSettings, isDashboardWidgetConfigured, pluginMainViewWidgetType, registerDashboardWidget, registerPluginWidget } from "./widgetRegistry.ts";
+import { dashboardPluginWidgetForPath, dashboardWidgetDefinition, dashboardWidgetFilePath, dashboardWidgetHasSettings, shouldKeepNewWidget, pluginMainViewWidgetType, registerDashboardWidget, registerPluginWidget } from "./widgetRegistry.ts";
 
 test("dashboard plugin widgets register and resolve file-backed paths", () => {
   registerDashboardWidget({ type: "test:chart", label: "Chart", description: "test", defaultConfig: {}, defaultSize: { w: 4, h: 3 }, filePathKey: "source" });
@@ -29,16 +29,33 @@ test("Web-compatible plugin widgets use a portable type", () => {
   assertEquals(pluginMainViewWidgetType("example:main"), "plugin-view:example:main");
 });
 
-test("new selectable widgets are configured only after their primary selection", () => {
-  const widget = (type: string, config: Record<string, unknown>) => ({ id: "one", type, title: "", layout: { x: 0, y: 0, w: 4, h: 3 }, config });
-  assertEquals(isDashboardWidgetConfigured(widget("timeline", { name: "" })), false);
-  assertEquals(isDashboardWidgetConfigured(widget("timeline", { name: "Journal" })), true);
-  assertEquals(isDashboardWidgetConfigured(widget("workflow", { workflow: "" })), false);
-  assertEquals(isDashboardWidgetConfigured(widget("web", { url: "https://example.com" })), true);
-  assertEquals(isDashboardWidgetConfigured(widget("kanban", { kanban: "" })), false);
-  assertEquals(isDashboardWidgetConfigured(widget("kanban", { kanban: "Dashboards/Kanbans/work.kanban" })), true);
-  assertEquals(isDashboardWidgetConfigured(widget("kanban", { folder: "Work", title: "Tasks" })), true);
-  assertEquals(isDashboardWidgetConfigured(widget("memo-list", {})), true);
+const widget = (type: string, config: Record<string, unknown>) => ({ id: "one", type, title: "", layout: { x: 0, y: 0, w: 4, h: 3 }, config });
+
+test("Done keeps newly added widgets even with empty settings", () => {
+  for (const type of ["file", "markdown", "kanban", "workflow", "web", "timeline", "calendar", "base"]) {
+    assertEquals(shouldKeepNewWidget(widget(type, {}), "done"), true);
+  }
+});
+
+test("dismissing a new widget checks its primary selection", () => {
+  for (const type of ["file", "markdown"]) {
+    for (const scope of ["workspace", "files", "absolute"]) {
+      const selected = widget(type, { file: { scope, path: "note.md" }, path: "stale.md" });
+      assertEquals(dashboardWidgetFilePath(selected), "note.md");
+      assertEquals(shouldKeepNewWidget(selected, "dismiss"), true);
+    }
+    assertEquals(shouldKeepNewWidget(widget(type, { file: { scope: "workspace", path: "" } }), "dismiss"), false);
+    assertEquals(shouldKeepNewWidget(widget(type, { filePath: "note.md" }), "dismiss"), true);
+    assertEquals(shouldKeepNewWidget(widget(type, { path: "note.md" }), "dismiss"), true);
+  }
+  assertEquals(shouldKeepNewWidget(widget("timeline", { name: "" }), "dismiss"), false);
+  assertEquals(shouldKeepNewWidget(widget("timeline", { name: "Journal" }), "dismiss"), true);
+  assertEquals(shouldKeepNewWidget(widget("workflow", { workflow: "" }), "dismiss"), false);
+  assertEquals(shouldKeepNewWidget(widget("web", { url: "https://example.com" }), "dismiss"), true);
+  assertEquals(shouldKeepNewWidget(widget("kanban", { kanban: "" }), "dismiss"), false);
+  assertEquals(shouldKeepNewWidget(widget("kanban", { kanban: "Dashboards/Kanbans/work.kanban" }), "dismiss"), true);
+  assertEquals(shouldKeepNewWidget(widget("kanban", { folder: "Work", title: "Tasks" }), "dismiss"), true);
+  assertEquals(shouldKeepNewWidget(widget("memo-list", {}), "dismiss"), true);
 });
 
 test("plugin main-view extensions route files to their widget", () => {

@@ -531,6 +531,7 @@ interface WailsAppApi {
   WriteLiveNote: (workspace: string, name: string, path: string, content: string, editorContent: string | null) => Promise<string>;
   ReadLiveWorkspaceTool: (workspace: string, name: string, argumentsJSON: string) => Promise<unknown>;
   WriteWorkspaceFile: (path: string, content: string) => Promise<void>;
+  TryCreateWorkspaceFile: (path: string, content: string) => Promise<boolean>;
   WriteWorkspaceBinaryFile: (
     path: string,
     contentBase64: string,
@@ -969,6 +970,12 @@ export async function openWorkspaceFileDefault(path: string): Promise<void> {
     throw new Error("Opening a Workspace file requires the desktop app.");
   }
   await api.OpenWorkspaceFileDefault(path);
+}
+
+export async function tryCreateWorkspaceFile(path: string, content: string): Promise<boolean> {
+  const api = appApi();
+  if (!api) throw new Error("Workspace file creation requires the desktop app.");
+  return await api.TryCreateWorkspaceFile(path, content);
 }
 
 export async function writeWorkspaceFile(

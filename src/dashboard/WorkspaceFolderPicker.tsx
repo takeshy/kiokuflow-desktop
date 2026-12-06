@@ -43,7 +43,13 @@ export function WorkspaceFolderPicker({
   }, [folders, parent]);
   const crumbs = parent ? parent.split("/") : [];
   return (
-    <div className="workspace-folder-picker" ref={rootRef}>
+    <div className="workspace-folder-picker" ref={rootRef} onKeyDown={(event) => {
+      if (open && event.key === "Escape") {
+        event.stopPropagation();
+        setOpen(false);
+        rootRef.current?.querySelector("button")?.focus();
+      }
+    }}>
       <div>
         <input
           value={value}

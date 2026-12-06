@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Code2, Columns3, Edit3, Eye, FilePlus, Home, LayoutDashboard, Plus, Redo2, Rows3, Undo2, X } from "lucide-react";
 import type { DashboardFileEntry } from "./types";
 import type { EqualizeLayoutDirection } from "../App";
@@ -12,6 +12,11 @@ function NameDialog({ title, initialValue, action, onSubmit, onClose }: { title:
   const [value, setValue] = useState(initialValue);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const submit = async () => {
     const name = value.trim();
     if (!name || busy) return;
@@ -19,8 +24,9 @@ function NameDialog({ title, initialValue, action, onSubmit, onClose }: { title:
     setError("");
     try {
       await onSubmit(name);
-      onClose();
+      if (mounted.current) onClose();
     } catch (caught) {
+      if (!mounted.current) return;
       setError(caught instanceof Error ? caught.message : String(caught));
       setBusy(false);
     }
@@ -33,8 +39,9 @@ function NameDialog({ title, initialValue, action, onSubmit, onClose }: { title:
   return <div className="dashboard-name-backdrop" onClick={() => { if (!busy) onClose(); }}><section className="dashboard-name-dialog" onClick={(event) => event.stopPropagation()}><header><strong>{title}</strong><button type="button" disabled={busy} onClick={onClose}><X size={17} /></button></header><div><input autoFocus value={value} disabled={busy} onChange={(event) => { setValue(event.target.value); setError(""); }} onKeyDown={(event) => { if (event.key === "Enter") void submit(); }} placeholder="Dashboard name" />{error && <small className="error">{error}</small>}</div><footer><button type="button" disabled={busy} onClick={onClose}>Cancel</button><button type="button" className="primary" disabled={busy || !value.trim()} onClick={() => void submit()}>{busy ? `${action}…` : action}</button></footer></section></div>;
 }
 
-export function DashboardToolbar({ singleMode, dashboardChoiceRequest, onChooseDashboard, files, activePath, homePath, rawMode, canUndo, canRedo, activeLayoutDirection, onSelect, onCreate, onRename, onDelete, onSetHome, onUndo, onRedo, onLayoutDirection, onAddWidget, onToggleRaw }: {
+export function DashboardToolbar({ renaming, singleMode, dashboardChoiceRequest, onChooseDashboard, files, activePath, homePath, rawMode, canUndo, canRedo, activeLayoutDirection, onSelect, onCreate, onRename, onDelete, onSetHome, onUndo, onRedo, onLayoutDirection, onAddWidget, onToggleRaw }: {
   singleMode: boolean;
+  renaming: boolean;
   dashboardChoiceRequest: number;
   onChooseDashboard: (path: string) => Promise<void>;
   files: DashboardFileEntry[];
@@ -46,7 +53,7 @@ export function DashboardToolbar({ singleMode, dashboardChoiceRequest, onChooseD
   activeLayoutDirection: EqualizeLayoutDirection;
   onSelect: (path: string) => void;
   onCreate: (name: string) => void | Promise<void>;
-  onRename: (name: string) => void;
+  onRename: (name: string) => Promise<void>;
   onDelete: () => void;
   onSetHome: () => void;
   onUndo: () => void;
@@ -97,8 +104,8 @@ export function DashboardToolbar({ singleMode, dashboardChoiceRequest, onChooseD
         <button type="button" className={activeLayoutDirection === "vertical" ? "active" : ""} aria-pressed={activeLayoutDirection === "vertical"} onClick={() => onLayoutDirection("vertical")} title="Align vertically"><Rows3 size={14} /></button>
         <button type="button" className="add" onClick={onAddWidget}><Plus size={14} /><span>Add Widget</span></button>
         <span />
-        <button type="button" onClick={() => setDialog("rename")} disabled={!activePath || singleMode} title="Rename Dashboard"><Edit3 size={13} /></button>
-        <button type="button" className="danger" onClick={onDelete} disabled={!activePath || singleMode} title="Delete Dashboard"><X size={13} /></button>
+        <button type="button" onClick={() => setDialog("rename")} disabled={!activePath || singleMode || renaming} title="Rename Dashboard"><Edit3 size={13} /></button>
+        <button type="button" className="danger" onClick={onDelete} disabled={!activePath || singleMode || renaming} title="Delete Dashboard"><X size={13} /></button>
         {!isHome && <button type="button" onClick={onSetHome} disabled={!activePath || singleMode} title="Set as Home"><Home size={13} /></button>}
         <button type="button" className={rawMode ? "active" : ""} onClick={onToggleRaw} disabled={!activePath || singleMode} title={rawMode ? "Show Dashboard" : "Edit YAML"}>{rawMode ? <Eye size={14} /> : <Code2 size={14} />}</button>
       </div>

@@ -1535,7 +1535,8 @@ function columns(
   return result;
 }
 export function KanbanDashboardWidget(
-  { config, isDark, settings, onChange, onOpenFile, onTitleChange }: {
+  { config, isDark, settings, onChange, onOpenFile, onTitleChange, readOnly = false }: {
+    readOnly?: boolean;
     config: Record<string, unknown>;
     isDark: boolean;
     settings?: ChatSettings;
@@ -2022,12 +2023,12 @@ export function KanbanDashboardWidget(
           <option value="">All tags</option>
           {tags.map((tag) => <option key={tag}>{tag}</option>)}
         </select>
-        {settings && configuredChatProviders(settings).length > 0 && (
+        {!readOnly && settings && configuredChatProviders(settings).length > 0 && (
           <button type="button" onClick={() => setShowAI(true)}>
             <Sparkles size={13} />Create with AI
           </button>
         )}
-        <button type="button" onClick={() => setShowNewCard(true)}>
+        <button type="button" disabled={readOnly} onClick={() => setShowNewCard(true)}>
           <Plus size={13} />New task
         </button>
       </header>
@@ -2071,6 +2072,7 @@ export function KanbanDashboardWidget(
               }
             }}
             onDrop={(event) => {
+              if (readOnly) return;
               event.preventDefault();
               const path = event.dataTransfer.getData("text/dashboard-card") ||
                 event.dataTransfer.getData("text/plain") ||
@@ -2106,7 +2108,7 @@ export function KanbanDashboardWidget(
               <article
                 role="button"
                 tabIndex={0}
-                draggable
+                draggable={!readOnly}
                 key={row.path}
                 className={`kanban-card ${draggingPath === row.path ? "dragging" : ""} ${
                   dropTarget?.path === row.path
@@ -2146,6 +2148,7 @@ export function KanbanDashboardWidget(
                   });
                 }}
                 onDrop={(event) => {
+                  if (readOnly) return;
                   event.preventDefault();
                   event.stopPropagation();
                   const path = event.dataTransfer.getData(
@@ -2299,6 +2302,7 @@ export function KanbanDashboardWidget(
                 setDropTarget(null);
               }}
               onDrop={(event) => {
+                if (readOnly) return;
                 event.preventDefault();
                 event.stopPropagation();
                 const path = event.dataTransfer.getData(

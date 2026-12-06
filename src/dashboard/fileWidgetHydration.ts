@@ -26,13 +26,13 @@ export function fileChangeMatchesWidget(
   );
 }
 
-export function resetFileHydrationForDashboard(
+export function resetFileHydrationForDashboard<T extends string | number | undefined>(
   hydratedPaths: Set<string>,
-  previousDashboardPath: string | undefined,
-  dashboardPath: string | undefined,
-): string | undefined {
-  if (previousDashboardPath !== dashboardPath) hydratedPaths.clear();
-  return dashboardPath;
+  previousDashboard: T,
+  dashboard: T,
+): T {
+  if (previousDashboard !== dashboard) hydratedPaths.clear();
+  return dashboard;
 }
 
 export function resolvedFileWidgetContent(

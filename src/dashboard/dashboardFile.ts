@@ -6,6 +6,7 @@ import {
   readWorkspaceFile,
   renameWorkspaceFile,
   writeWorkspaceFile,
+  tryCreateWorkspaceFile,
 } from "../lib/wailsBackend";
 import {
   DASHBOARD_EXT,
@@ -18,7 +19,7 @@ import {
   emptyDashboard,
   type LayoutPos,
 } from "./types";
-import { fileRefFromBackendPath, isFileRef } from "../lib/fileRef";
+import { normalizeFileWidgetConfig } from "./fileWidgetPersistence";
 
 const dumpOptions = { lineWidth: -1, noRefs: true, sortKeys: false } as const;
 
@@ -99,20 +100,8 @@ export function parseDashboard(content: string): DashboardData | null {
         const widgetType = typeof record.type === "string"
           ? record.type
           : "unknown";
-        const config = { ...rawConfig };
-        if (widgetType === "file" || widgetType === "markdown") {
-          if (!isFileRef(config.file)) {
-            const legacyPath = typeof config.filePath === "string" &&
-                config.filePath.trim()
-              ? config.filePath
-              : typeof config.path === "string"
-              ? config.path
-              : "";
-            if (legacyPath) config.file = fileRefFromBackendPath(legacyPath);
-          }
-          delete config.path;
-          delete config.filePath;
-        }
+        const config = widgetType === "file" || widgetType === "markdown"
+          ? normalizeFileWidgetConfig(rawConfig) : { ...rawConfig };
         const requestedId = typeof record.id === "string"
           ? record.id.trim()
           : "";
@@ -240,11 +229,11 @@ export async function createDashboard(
   if (!path) {
     throw new Error("Dashboard name must not contain path separators.");
   }
-  if (await readWorkspaceFile(path)) {
+  const data = emptyDashboard();
+  if (!await tryCreateWorkspaceFile(path, serializeDashboard(data))) {
     throw new Error(`Dashboard already exists: ${name}`);
   }
-  const data = emptyDashboard();
-  await saveDashboard(path, data);
+  window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
   return { path, data };
 }
 

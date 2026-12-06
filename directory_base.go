@@ -384,6 +384,39 @@ func (a *App) ReadWorkspaceFile(path string) (*LocalFileResult, error) {
 	return result, nil
 }
 
+// TryCreateWorkspaceFile returns false when the name is already in use.
+func (a *App) TryCreateWorkspaceFile(path, content string) (bool, error) {
+	a.fileWriteMu.Lock()
+	defer a.fileWriteMu.Unlock()
+	target, err := a.workspacePath(path, true)
+	if err != nil {
+		return false, err
+	}
+	if isBinaryFileName(filepath.Base(target)) {
+		return false, fmt.Errorf("refusing text write to binary file %q", filepath.Base(target))
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return false, err
+	}
+	f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if os.IsExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	_, err = f.WriteString(content)
+	closeErr := f.Close()
+	if err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(target)
+		return false, err
+	}
+	return true, nil
+}
+
 func (a *App) WriteWorkspaceFile(path, content string) error {
 	a.fileWriteMu.Lock()
 	defer a.fileWriteMu.Unlock()

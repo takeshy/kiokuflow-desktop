@@ -14,7 +14,8 @@ function serialize(definition: KanbanDefinition): string {
 }
 
 export function KanbanFileView(
-  { content, path, editRequest, isDark, settings, onChange, onOpenFile }: {
+  { content, path, editRequest, isDark, settings, onChange, onOpenFile, readOnly = false }: {
+    readOnly?: boolean;
     content: string;
     path: string;
     editRequest?: number;
@@ -29,8 +30,8 @@ export function KanbanFileView(
     definition ? "display" : "raw"
   );
   useEffect(() => {
-    if (editRequest && definition) setMode("edit");
-  }, [definition, editRequest]);
+    if (editRequest && definition && !readOnly) setMode("edit");
+  }, [definition, editRequest, readOnly]);
   const updateDefinition = (next: KanbanDefinition) =>
     onChange(serialize(next));
   const updateFromBoard = (next: Record<string, unknown>) => {
@@ -57,7 +58,7 @@ export function KanbanFileView(
           <button
             type="button"
             className={mode === "edit" ? "active" : ""}
-            disabled={!definition}
+            disabled={!definition || readOnly}
             onClick={() => setMode("edit")}
           >
             <Pencil size={13} />Edit
@@ -76,6 +77,7 @@ export function KanbanFileView(
           <textarea
             className="raw-editor widget-raw-editor"
             value={content}
+            readOnly={readOnly}
             onChange={(event) => onChange(event.target.value)}
             spellCheck={false}
             aria-label="Kanban YAML"
@@ -86,10 +88,11 @@ export function KanbanFileView(
             <KanbanDashboardWidget
               config={{
                 ...definition,
-                kanban: path,
+                kanban: readOnly ? "" : path,
               }}
               isDark={isDark}
               settings={settings}
+              readOnly={readOnly}
               onChange={updateFromBoard}
               onOpenFile={onOpenFile}
             />

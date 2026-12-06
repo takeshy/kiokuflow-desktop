@@ -23,11 +23,13 @@ export function BaseFileView({
   content,
   path,
   onChange,
+  readOnly = false,
   onOpenFile,
   isDark,
 }: {
   content: string;
   path: string;
+  readOnly?: boolean;
   onChange: (content: string) => void;
   onOpenFile: (file: FileRef) => void;
   isDark: boolean;
@@ -107,6 +109,7 @@ export function BaseFileView({
             type="button"
             className={mode === "edit" ? "active" : ""}
             onClick={() => setMode("edit")}
+            disabled={readOnly}
             title="Edit Base configuration"
           >
             <Pencil size={13} />Edit
@@ -115,7 +118,7 @@ export function BaseFileView({
             type="button"
             className={mode === "raw" ? "active" : ""}
             onClick={() => setMode("raw")}
-            title="Edit raw YAML"
+            title="Raw YAML"
           >
             <Code size={13} />Raw
           </button>
@@ -135,6 +138,7 @@ export function BaseFileView({
           <textarea
             className="raw-editor widget-raw-editor"
             value={content}
+            readOnly={readOnly}
             onChange={(event) => onChange(event.target.value)}
             spellCheck={false}
             aria-label="Base YAML"

@@ -1,5 +1,6 @@
 import type { DashboardWidget } from "./types";
 import type { ComponentType, FC, ReactNode } from "react";
+import { isFileRef } from "../lib/fileRef";
 import { DEFAULT_TIMELINE_NAME } from "./timelineEvents";
 
 export interface DashboardWidgetContext {
@@ -246,6 +247,11 @@ export function dashboardPluginWidgetForPath(
 export function dashboardWidgetFilePath(
   widget: DashboardWidget,
 ): string | undefined {
+  if (widget.type === "file" || widget.type === "markdown") {
+    const { file, filePath } = widget.config;
+    if (isFileRef(file)) return file.path.trim() || undefined;
+    if (typeof filePath === "string" && filePath.trim()) return filePath.trim();
+  }
   const definition = dashboardWidgetDefinition(widget.type);
   const resolved = definition?.filePathOf?.(widget.config);
   if (resolved) return resolved;
@@ -261,8 +267,13 @@ export function dashboardWidgetHasSettings(type: string): boolean {
     !!definition?.ConfigEditor;
 }
 
-/** Whether a newly-added widget has its primary selection configured. */
-export function isDashboardWidgetConfigured(widget: DashboardWidget): boolean {
+export type WidgetSettingsCloseAction = "done" | "dismiss";
+
+export function shouldKeepNewWidget(
+  widget: DashboardWidget,
+  action: WidgetSettingsCloseAction,
+): boolean {
+  if (action === "done") return true;
   const stringValue = (key: string): string => {
     const value = widget.config?.[key];
     return typeof value === "string" ? value.trim() : "";
@@ -270,8 +281,7 @@ export function isDashboardWidgetConfigured(widget: DashboardWidget): boolean {
   switch (widget.type) {
     case "file":
     case "markdown":
-      return stringValue("path").length > 0 ||
-        stringValue("filePath").length > 0;
+      return !!dashboardWidgetFilePath(widget);
     case "timeline":
       return stringValue("name").length > 0 || stringValue("path").length > 0;
     case "calendar":

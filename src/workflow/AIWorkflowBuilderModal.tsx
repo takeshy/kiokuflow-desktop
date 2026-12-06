@@ -796,6 +796,16 @@ export function AIWorkflowBuilderModal({
     }
   };
   const busy = ["planning", "generating", "reviewing"].includes(phase);
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.stopPropagation();
+      if (attachmentPickerOpen) setAttachmentPickerOpen(false);
+      else if (!busy) onClose();
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [attachmentPickerOpen, busy, onClose]);
   return (
     <div className="workflow-modal-backdrop">
       <section className="ai-workflow-builder">
