@@ -13928,6 +13928,7 @@ body.resizing-modal {
 
 .pdf-viewer {
   position: relative;
+  height: 100%;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -13947,9 +13948,19 @@ body.resizing-modal {
   user-select: text;
 }
 
-.pdf-page {
+.pdf-page-track {
   position: relative;
   flex: none;
+  min-width: 100%;
+  overflow-anchor: none;
+}
+
+.pdf-page {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: absolute;
+  inset-inline: 0;
+  margin-inline: auto;
   background: #fff;
   box-shadow: 0 2px 10px rgb(0 0 0 / 0.18);
   user-select: text;
@@ -13957,6 +13968,8 @@ body.resizing-modal {
 
 .pdf-page canvas {
   display: block;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
   user-select: none;
 }
@@ -13999,6 +14012,16 @@ body.resizing-modal {
 }
 
 /* pdf.js text layer styles (selection + search only). */
+.pdf-page .textLayer[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.pdf-page .textLayer[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.pdf-page .textLayer[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
 .textLayer {
   color-scheme: only light;
   position: absolute;

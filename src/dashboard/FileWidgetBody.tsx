@@ -257,24 +257,11 @@ function scrollLineHeight(target: HTMLElement): number {
 
 function scrollAnchorFor(
   target: HTMLElement,
+  pdf: PdfViewerHandle | null,
 ): FileViewPosition["anchor"] {
-  if (target.classList.contains("pdf-viewer-pages")) {
-    const pages = [...target.querySelectorAll<HTMLElement>("[data-pdf-page]")];
-    if (!pages.length) return undefined;
-    const top = target.scrollTop + 8;
-    let page = pages[0];
-    for (const candidate of pages) {
-      if (candidate.offsetTop > top) break;
-      page = candidate;
-    }
-    return {
-      kind: "pdf-page",
-      page: Number(page.dataset.pdfPage) || 1,
-      offset: Math.max(
-        0,
-        Math.min(1, (top - page.offsetTop) / Math.max(1, page.offsetHeight)),
-      ),
-    };
+  if (target === pdf?.getScrollContainer()) {
+    const position = pdf.getPosition();
+    return position ? { kind: "pdf-page", ...position } : undefined;
   }
   if (target instanceof HTMLTextAreaElement) {
     return {
@@ -288,17 +275,11 @@ function scrollAnchorFor(
 function restoredTargetScrollTop(
   position: FileViewPosition,
   target: HTMLElement,
+  pdf: PdfViewerHandle | null,
 ): number {
-  if (position.anchor?.kind === "pdf-page") {
-    const page = target.querySelector<HTMLElement>(
-      `[data-pdf-page="${position.anchor.page}"]`,
-    );
-    if (page) {
-      return Math.max(
-        0,
-        page.offsetTop - 8 + page.offsetHeight * position.anchor.offset,
-      );
-    }
+  if (position.anchor?.kind === "pdf-page" && target === pdf?.getScrollContainer()) {
+    const top = pdf.scrollTopFor(position.anchor);
+    if (top !== undefined) return top;
   }
   if (
     position.anchor?.kind === "text-line" &&
@@ -753,7 +734,7 @@ export function FileWidgetBody({
       targetPath,
       top,
       ratio: maxScrollTop > 0 ? Math.min(1, top / maxScrollTop) : 0,
-      anchor: scrollAnchorFor(target),
+      anchor: scrollAnchorFor(target, pdfRef.current),
     };
     window.clearTimeout(viewPositionSaveTimerRef.current);
     viewPositionSaveTimerRef.current = window.setTimeout(
@@ -773,9 +754,8 @@ export function FileWidgetBody({
       stored = null;
     }
     if (stored?.anchor?.kind !== "pdf-page") return;
-    // PDF pages are created asynchronously, so restore only after their
-    // placeholders exist instead of relying on startup timers.
-    target.scrollTop = restoredTargetScrollTop(stored, target);
+    // Page geometry is ready even when the saved page is outside the viewport.
+    target.scrollTop = restoredTargetScrollTop(stored, target, pdfRef.current);
   }, [viewPositionKey, viewPositionStorageKey]);
 
   useEffect(() => () => {
@@ -822,7 +802,7 @@ export function FileWidgetBody({
           );
           if (maxScrollTop === 0 && stored.top > 0) return;
           suppressScrollUntil = performance.now() + 120;
-          target.scrollTop = restoredTargetScrollTop(stored, target);
+          target.scrollTop = restoredTargetScrollTop(stored, target, pdfRef.current);
         }, delay));
       }
     }
@@ -871,7 +851,7 @@ export function FileWidgetBody({
           );
           if (maxScrollTop === 0 && stored.top > 0) return;
           suppressScrollUntil = performance.now() + 120;
-          target.scrollTop = restoredTargetScrollTop(stored, target);
+          target.scrollTop = restoredTargetScrollTop(stored, target, pdfRef.current);
         }, delay));
       }
     }
@@ -1625,27 +1605,14 @@ export function FileWidgetBody({
         showToast(tr("memo.broken"));
         return;
       }
-      pdf.scrollToPage(page);
-      let tries = 0;
-      const attempt = () => {
-        const layer = pdf.getTextLayer(page);
-        if (layer && layer.childElementCount) {
-          const match = findQuoteMatch(
-            buildTextIndex(layer),
-            entry.quote,
-            entry.quotePrefix,
-            entry.quoteSuffix,
-          );
-          if (match) {
-            scrollRangeIntoView(match.range);
-            flashRange(window, match.range);
-          }
-          // Quote missing on the page: §6.1 keeps the page jump, no highlight.
-          return;
+      void pdf.scrollToPage(page).then(layer => {
+        if (!layer) return;
+        const match = findQuoteMatch(buildTextIndex(layer), entry.quote, entry.quotePrefix, entry.quoteSuffix);
+        if (match) {
+          scrollRangeIntoView(match.range);
+          flashRange(window, match.range);
         }
-        if (++tries < 15) window.setTimeout(attempt, 200);
-      };
-      window.setTimeout(attempt, 250);
+      });
       return;
     }
 
