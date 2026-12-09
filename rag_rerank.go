@@ -112,7 +112,11 @@ func rerankRAGCandidates(query string, candidates []RAGSearchResult, setting RAG
 		}
 		var answers []RAGSearchResult
 		for _, result := range batch {
-			if result.RerankScore != nil && *result.RerankScore >= 2 {
+			threshold := 2.0
+			if result.RetrievalSource == "bm25" || result.RetrievalSource == "both" {
+				threshold = 1 // The rubric gives keyword-only evidence one point.
+			}
+			if result.RerankScore != nil && *result.RerankScore >= threshold {
 				answers = append(answers, result)
 			}
 		}
@@ -121,7 +125,7 @@ func rerankRAGCandidates(query string, candidates []RAGSearchResult, setting RAG
 		}
 	}
 	if len(candidates) >= 1000 {
-		warnings = append(warnings, "Reached the 1000-candidate search limit without a relevance score of at least 2/3.")
+		warnings = append(warnings, "Reached the 1000-candidate search limit without a qualifying relevance score.")
 	}
 	return []RAGSearchResult{}, warnings, nil
 }

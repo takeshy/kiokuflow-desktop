@@ -17,10 +17,17 @@ export function mcpAppResourceUri(rawMeta: unknown): string {
   return typeof uri === "string" && uri.startsWith("ui://") ? uri : "";
 }
 
+export function isMcpAppResource(resource?: McpAppResource, announcedUri?: string): boolean {
+  if (!resource) return false;
+  return !!(announcedUri && resource.uri === announcedUri) || resource.uri?.startsWith("ui://") === true ||
+    /^text\/html(?:;|$)/i.test(resource.mimeType || "") ||
+    (!resource.mimeType && /^\s*(?:<!doctype html|<(?:html|head|body|main|div|section|article|style|script)\b)/i.test(resource.text || ""));
+}
+
 export async function mcpAppInfoFromResult(client: McpAppResourceClient, result: Record<string, unknown>, title: string, server: MCPServerConfig): Promise<McpAppInfo | undefined> {
   const content = Array.isArray(result.content) ? result.content as Array<{ resource?: McpAppResource }> : [];
   const uri = mcpAppResourceUri(result._meta);
-  let resource = content.find((item) => item.resource?.text || item.resource?.blob)?.resource;
+  let resource = content.find((item) => isMcpAppResource(item.resource, uri))?.resource;
   if (!resource && uri) resource = await client.readResource(uri) ?? undefined;
   let html = resource?.text || "";
   if (!html && resource?.blob) { try { html = atob(resource.blob); } catch { throw new Error("MCP App resource could not be decoded."); } }

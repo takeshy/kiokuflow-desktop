@@ -307,3 +307,20 @@ func TestJevRerankAPIIntegration(t *testing.T) {
 		t.Logf("repeat=%v Jev relevance %.3f, returned %d results", repeat, *result[0].RerankScore, len(result))
 	}
 }
+
+func TestSearchUntilMatchKeepsLexicalHitsAtOne(t *testing.T) {
+	calls := mockRAGScore(t, func(_ int, key string) (float64, bool) {
+		if key == "candidate_3" {
+			return 0.9, true
+		}
+		return 1, true
+	})
+	candidates := ragCandidates(45)
+	for i, source := range []string{"vector", "bm25", "both", "bm25"} {
+		candidates[i].RetrievalSource = source
+	}
+	results, warnings, err := rerankRAGCandidates("query", candidates, RAGSetting{TopK: 5, RerankProvider: "gemini", GeminiAPIKey: "test", SearchUntilMatch: true})
+	if err != nil || len(warnings) != 0 || *calls != 1 || len(results) != 2 || results[0].FilePath != "1.md" || results[1].FilePath != "2.md" {
+		t.Fatalf("unexpected lexical matches %#v, warnings %v, err %v, calls %d", results, warnings, err, *calls)
+	}
+}

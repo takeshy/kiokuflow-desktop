@@ -91,6 +91,7 @@ import {
 } from "../workflow/workflowSpec";
 import { discoverMcpHttpTools, McpHttpClient } from "../mcp/httpClient";
 import { discoverMcpStdioTools, McpStdioClient } from "../mcp/stdioClient";
+import { inlineMcpImages } from "../mcp/resultContent";
 import { mcpAppInfoFromResult } from "../mcp/appInfo";
 import {
   appendPromptHistory,
@@ -2008,6 +2009,14 @@ export function ChatPanel({
           }
           void client.callTool(binding.remoteName, request.arguments).then(
             async (toolResult) => {
+              const images = inlineMcpImages(toolResult);
+              if (images.length && !runController.signal.aborted) {
+                updateSession(sessionIDAtSend, session => ({
+                  ...session,
+                  messages: session.messages.map(message => message.id === assistantMessageId
+                    ? { ...message, mcpImages: [...(message.mcpImages ?? []), ...images] } : message),
+                }));
+              }
               const configuredServer = enabledMcpServers.find((server) =>
                 server.name === binding.server.name
               );
@@ -2270,7 +2279,7 @@ export function ChatPanel({
             cliSessionIds: resumeSent ? {} : session.cliSessionIds,
             messages: session.messages.filter((message) =>
               message.id !== assistantMessageId || !!message.content ||
-              !!message.thinking || !!message.toolsUsed?.length
+              !!message.thinking || !!message.toolsUsed?.length || !!message.mcpImages?.length
             ),
           }),
         );
@@ -2604,7 +2613,7 @@ export function ChatPanel({
                       key={`${source.path}:${source.pageLabel || ""}`}
                       title={`${source.path}${
                         source.score !== undefined
-                          ? ` · relevance ${source.score.toFixed(3)}`
+                          ? ` · ${source.retrievalSource ? "RRF" : "score"} ${source.score.toFixed(3)}`
                           : ""
                       }`}
                       onClick={() =>
@@ -2686,14 +2695,14 @@ export function ChatPanel({
                   />
                 )
               : <p>{message.content}</p>}
-            {message.role === "assistant" && message.generatedImages?.length
+            {message.role === "assistant" && (message.generatedImages?.length || message.mcpImages?.length)
               ? (
                 <div className="chat-generated-images">
-                  {message.generatedImages.map((image, imageIndex) => (
+                  {[...(message.mcpImages ?? []), ...(message.generatedImages ?? [])].map((image, imageIndex) => (
                     <img
                       key={`${imageIndex}-${image.mimeType}`}
                       src={`data:${image.mimeType};base64,${image.data}`}
-                      alt={`Generated image ${imageIndex + 1}`}
+                      alt={`Chat image ${imageIndex + 1}`}
                     />
                   ))}
                 </div>

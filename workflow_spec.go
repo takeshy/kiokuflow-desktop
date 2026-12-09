@@ -17,7 +17,7 @@ var workflowNodeDocumentation = map[string]string{
 	"folder-list": "folder-list: saveTo; optional folder. Returns {folders,count}.", "open": "open: path is required.", "dialog": "dialog: optional title, message, markdown, options, multiSelect, inputTitle, multiline, defaults, button1, button2, saveTo.",
 	"prompt-file": "prompt-file: saveTo; optional title, default, forcePrompt, saveFileTo.", "prompt-selection": "prompt-selection: saveTo; optional saveSelectionTo.", "workflow": "workflow: path; optional input/output JSON mappings, prefix, saveTo.",
 	"rag-sync": "rag-sync: runs a full incremental local RAG sync; optional ragSetting (defaults to selected setting), deprecated path, saveTo.", "file-explorer": "file-explorer: saveTo or savePathTo; optional path, mode select/create, title, extensions, default. Returns FileExplorerData.",
-	"file-save": "file-save: source FileExplorerData and path; optional confirm and savePathTo.", "mcp": "mcp: HTTP url and tool; optional args, headers, saveTo, saveUiTo. MCP Apps UI is supported.",
+	"file-save": "file-save: source FileExplorerData and path; optional confirm and savePathTo.", "mcp": "mcp: HTTP url and tool; optional args, headers, saveTo, saveImageTo (inline images), saveFileTo (files and resource links), saveUiTo. MCP Apps UI is supported.",
 	"sleep": "sleep: duration in milliseconds.", "script": "script: code; optional timeout and saveTo. Runs without DOM, network, or storage.",
 	"shell": "shell: command; optional args JSON, cwd, env, timeout, throwOnError, saveTo, saveStderrTo, saveExitCodeTo.",
 }

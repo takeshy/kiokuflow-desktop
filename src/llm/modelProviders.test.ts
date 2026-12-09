@@ -184,3 +184,22 @@ test("Gemini discovery includes embedding models on later catalogue pages", asyn
     expect(new URL(call.mock.calls[1][0].url).searchParams.get("pageToken")).toBe("next page");
   } finally { vi.unstubAllGlobals(); }
 });
+
+test("a custom provider without a catalogue verifies an enabled manual chat ID", async () => {
+  const profile = { ...newModelProfile("openai", false, true), endpoint: "https://custom.test/v1/chat/completions/",
+    apiKey: "test", model: "vendor/my-model", manualModels: ["disabled", "another", "vendor/my-model"], enabledModels: ["another", "vendor/my-model"] };
+  const call = vi.fn(async ({ url, body }: { url: string; body?: string }) => {
+    if (url.endsWith("/models")) return { status: 404, headers: {}, body: "", bodyBase64: "" };
+    expect(url).toBe("https://custom.test/v1/chat/completions");
+    expect(JSON.parse(body!).model).toBe("vendor/my-model");
+    return { status: 200, headers: {}, body: '{"choices":[{"message":{"content":"OK"}}]}', bodyBase64: "" };
+  });
+  vi.stubGlobal("window", { go: { main: { App: { WorkflowHTTPRequest: call } } } });
+  try {
+    expect(await fetchProviderModelCatalog(profile)).toEqual({ chatModels: [], embeddingModels: [], verifiedManualModel: "vendor/my-model" });
+    expect(call).toHaveBeenCalledTimes(2);
+    call.mockClear();
+    await expect(fetchProviderModelCatalog(profile, false)).rejects.toThrow("404");
+    expect(call).toHaveBeenCalledTimes(1);
+  } finally { vi.unstubAllGlobals(); }
+});

@@ -309,9 +309,15 @@ func (a *App) respondToCodexDynamicTool(encoder *json.Encoder, request ChatReque
 	if marshalErr != nil {
 		text = []byte(fmt.Sprintf("%v", value))
 	}
+	items := []map[string]any{{"type": "inputText", "text": string(text)}}
+	for _, image := range toolResultAttachments(result) {
+		if strings.HasPrefix(image.MimeType, "image/") {
+			items = append(items, map[string]any{"type": "inputImage", "imageUrl": "data:" + image.MimeType + ";base64," + image.Data})
+		}
+	}
 	return pending, writeCodexRPC(encoder, map[string]any{
 		"id":     json.RawMessage(message.ID),
-		"result": map[string]any{"success": success, "contentItems": []map[string]any{{"type": "inputText", "text": string(text)}}},
+		"result": map[string]any{"success": success, "contentItems": items},
 	})
 }
 

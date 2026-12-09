@@ -49,8 +49,8 @@ Supported nodes:
 - workflow: path; input maps child variables to values; output maps parent variables to child names; without output all child variables are copied with optional prefix; saveTo stores the complete child result
 - rag-sync: ragSetting, saveTo
 - file-explorer: mode (select/create), direct path or default, title, extensions, saveTo (FileExplorerData), savePathTo
-- file-save: source FileExplorerData, path, optional confirm, savePathTo. The source extension is added when path has none. Generated images from saveImageTo can be saved here.
-- mcp: confirm (true by default; false skips MCP approval for this node), url, tool, args JSON, headers JSON, saveTo, saveUiTo; MCP App UI resources open in a sandboxed modal
+- file-save: source FileExplorerData, path, optional confirm, savePathTo. The source extension is added when path has none. For multiple files use a directory path ending in /. Images from saveImageTo can be saved here.
+- mcp: confirm (true by default; false skips MCP approval for this node), url, tool, args JSON, headers JSON, saveTo, saveImageTo (inline images), saveFileTo (files and resource links), saveUiTo; MCP App UI resources open in a sandboxed modal
 - sleep: duration in milliseconds
 - script: code, timeout, saveTo. Code must return a cloneable value.
 - shell: command, args JSON array, cwd, env JSON object, timeout, throwOnError, saveTo, saveStderrTo, saveExitCodeTo
@@ -245,9 +245,9 @@ const workflowNodeDocumentation: Record<WorkflowNodeType, string> = {
   "file-explorer":
     "- file-explorer: mode select/create, path or default, title, extensions, saveTo (FileExplorerData), savePathTo.",
   "file-save":
-    "- file-save: source FileExplorerData and path; optional confirm and savePathTo. Adds the source extension when needed.",
+    "- file-save: source FileExplorerData and path; optional confirm and savePathTo. A directory path ending in / accepts multiple files. Adds the source extension when needed.",
   mcp:
-    "- mcp: confirm (true by default; false skips MCP approval for this node), HTTP url and tool; optional args JSON, headers JSON, saveTo, saveUiTo. MCP App UI can be reopened from history.",
+    "- mcp: confirm (true by default; false skips MCP approval for this node), HTTP url and tool; optional args JSON, headers JSON, saveTo, saveImageTo (inline images), saveFileTo (files and resource links), saveUiTo. MCP App UI can be reopened from history.",
   sleep: "- sleep: duration in milliseconds.",
   script:
     "- script: code; optional timeout and saveTo. Runs without DOM, network or storage.",

@@ -5891,7 +5891,7 @@ export default function App() {
                             <input type="checkbox" checked={selectedRAG.hybridSearch !== false} onChange={event => setChatSettings(current => ({ ...current, ragSettings: { ...current.ragSettings, [current.selectedRagSetting!]: { ...current.ragSettings[current.selectedRagSetting!], hybridSearch: event.target.checked } } }))} />Hybrid search (BM25 + vector)
                           </label>
                           <RerankingSelect settings={chatSettings} rag={selectedRAG} ragName={chatSettings.selectedRagSetting ?? undefined} value={selectedRAG.rerankProvider} onOpenSettings={setSettingsSection} onChange={provider => setChatSettings(current => ({ ...current, ragSettings: { ...current.ragSettings, [current.selectedRagSetting!]: { ...current.ragSettings[current.selectedRagSetting!], rerankProvider: provider } } }))} />
-                          <label className="settings-check"><input type="checkbox" checked={selectedRAG.searchUntilMatch ?? false} disabled={!selectedRAG.rerankProvider || selectedRAG.rerankProvider === "off"} onChange={event => setChatSettings(current => ({ ...current, ragSettings: { ...current.ragSettings, [current.selectedRagSetting!]: { ...current.ragSettings[current.selectedRagSetting!], searchUntilMatch: event.target.checked } } }))} />Search until an answer is found (relevance ≥ 2/3, up to 1,000 candidates)</label>
+                          <label className="settings-check"><input type="checkbox" checked={selectedRAG.searchUntilMatch ?? false} disabled={!selectedRAG.rerankProvider || selectedRAG.rerankProvider === "off"} onChange={event => setChatSettings(current => ({ ...current, ragSettings: { ...current.ragSettings, [current.selectedRagSetting!]: { ...current.ragSettings[current.selectedRagSetting!], searchUntilMatch: event.target.checked } } }))} />{tr("rag.untilMatch")}</label>
                           <small className="settings-hint">Score successive groups of 40. Unscored media is not treated as a low relevance score.</small>
                           <label className="settings-field">
                             <span>Retrieved chunks: {selectedRAG.topK}</span>
@@ -5918,9 +5918,9 @@ export default function App() {
                               }}
                             />
                           </label>
-                          <label className="settings-field">
+                          <label className="settings-field" title={tr("rag.minVectorHint")}>
                             <span>
-                              Score threshold:{" "}
+                              {tr("rag.minVector")}:{" "}
                               {selectedRAG.scoreThreshold.toFixed(1)}
                             </span>
                             <input

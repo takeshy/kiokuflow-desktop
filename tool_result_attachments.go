@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -132,6 +133,42 @@ func toolResultAttachments(result any) []ChatAttachment {
 	return nil
 }
 
+// MCP returns inline images inside its JSON content array. Keep a descriptive
+// block in the text result and pass the bytes through the provider's media API.
+type mcpImageResult struct {
+	result map[string]any
+	images []ChatAttachment
+}
+
+func (r mcpImageResult) MarshalJSON() ([]byte, error)      { return json.Marshal(r.result) }
+func (r mcpImageResult) toolAttachments() []ChatAttachment { return r.images }
+
+func splitMCPImages(value any) any {
+	result, ok := value.(map[string]any)
+	if !ok {
+		return value
+	}
+	blocks, _ := result["content"].([]any)
+	var images []ChatAttachment
+	for _, block := range blocks {
+		item, _ := block.(map[string]any)
+		if item["type"] != "image" {
+			continue
+		}
+		mimeType, _ := item["mimeType"].(string)
+		data, _ := item["data"].(string)
+		delete(item, "data")
+		if !strings.HasPrefix(mimeType, "image/") || data == "" || result["isError"] == true {
+			continue
+		}
+		images = append(images, ChatAttachment{Name: fmt.Sprintf("MCP image %d", len(images)+1), MimeType: mimeType, Data: data})
+	}
+	if len(images) == 0 {
+		return value
+	}
+	return mcpImageResult{result: result, images: images}
+}
+
 // One PDF read twice in a round only needs to be uploaded once.
 func dedupeToolAttachments(attachments []ChatAttachment) []ChatAttachment {
 	if len(attachments) < 2 {
@@ -140,7 +177,7 @@ func dedupeToolAttachments(attachments []ChatAttachment) []ChatAttachment {
 	seen := map[string]bool{}
 	deduped := make([]ChatAttachment, 0, len(attachments))
 	for _, attachment := range attachments {
-		if seen[attachment.Name] {
+		if !strings.HasPrefix(attachment.MimeType, "image/") && seen[attachment.Name] {
 			continue
 		}
 		seen[attachment.Name] = true

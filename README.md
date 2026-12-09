@@ -259,7 +259,7 @@ by default and can be turned off. Each index has one Reranking selector:
 **OFF** (default, including unselected/old settings), **Jev**, or **Gemini Decisions
 API** (`gemini-decision-1`). Top K limits final results; relevance scores of 0–3
 are displayed separately from retrieval scores. Search until a match checks groups
-of 40 for scores ≥2/3, up to 1,000 candidates. Scoring failures return original
+of 40, up to 1,000 candidates. BM25 matches (including combined hits) qualify at 1/3, and vector-only matches at 2/3. The minimum cosine similarity applies to vector candidates. Hybrid results display their RRF ranking score. Scoring failures return original
 results with a warning, and unscorable media keeps its retrieval position.
 Gemini uses an unlocked native Gemini key from AI settings; Jev uses a direct key
 from the [TypeSafe console](https://console.typesafe.ai/) or explicitly selected
@@ -440,5 +440,7 @@ Obsidian.
 
 
 ## MCP permissions and read-only tools
+
+Chat displays inline images returned by MCP tools and keeps them in saved conversations. Vision-capable API models receive those images in the same turn. In a Workflow, set `saveImageTo: photos` on an HTTP `mcp` node and `attachments: photos` on the next `command`. To export files, use `saveFileTo: files` and a `file-save` node with `source: files` and a directory such as `Exports/`. Resource links are read through the same MCP server.
 
 MCP tool calls require approval by default. The dialog shows the server name, tool name and execution arguments. Choose Allow once, Always allow this tool, or Deny; dismissing the dialog denies execution. Server settings provide an Always approve option (off by default) and a removable allowed-tool list. Workflow `command` and `mcp` nodes can use `confirm: "false"` to skip MCP approval for that node, including automatic runs. Later MCP App interactions follow the server settings again. Read-only mode allows built-in reading, listing and searching, and blocks built-in writes (including timeline append). External MCP and skill/workflow operations retain their own permissions. Connection tests disable editing while running and display errors for correction.

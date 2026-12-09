@@ -942,7 +942,7 @@ func (a *App) chatOpenAI(request ChatRequest) (*ChatResult, error) {
 		if attachments := dedupeToolAttachments(roundAttachments); len(attachments) > 0 {
 			parts := []map[string]any{}
 			for _, attachment := range attachments {
-				parts = append(parts, openAIFileContentPart(attachment))
+				parts = append(parts, openAIChatAttachmentPart(attachment))
 			}
 			messages = append(messages, openAIMessage{Role: "user", Content: parts})
 		}
@@ -1037,11 +1037,8 @@ func (a *App) chatOpenAIResponses(request ChatRequest, endpoint string) (*ChatRe
 		if len(message.Attachments) > 0 && message.Role == "user" {
 			parts := []map[string]any{{"type": "input_text", "text": message.Content}}
 			for _, attachment := range message.Attachments {
-				dataURL := "data:" + attachment.MimeType + ";base64," + attachment.Data
-				if strings.HasPrefix(attachment.MimeType, "image/") {
-					parts = append(parts, map[string]any{"type": "input_image", "image_url": dataURL, "detail": "auto"})
-				} else if attachment.MimeType == "application/pdf" {
-					parts = append(parts, map[string]any{"type": "input_file", "filename": attachment.Name, "file_data": dataURL})
+				if strings.HasPrefix(attachment.MimeType, "image/") || attachment.MimeType == "application/pdf" {
+					parts = append(parts, openAIResponseAttachmentPart(attachment))
 				}
 			}
 			content = parts
@@ -1179,9 +1176,7 @@ func (a *App) chatOpenAIResponses(request ChatRequest, endpoint string) (*ChatRe
 		}
 		// Keep every function_call_output ahead of the documents it produced.
 		for _, attachment := range dedupeToolAttachments(roundAttachments) {
-			input = append(input, map[string]any{"type": "message", "role": "user", "content": []map[string]any{
-				{"type": "input_file", "filename": attachment.Name, "file_data": "data:" + attachment.MimeType + ";base64," + attachment.Data},
-			}})
+			input = append(input, map[string]any{"type": "message", "role": "user", "content": []map[string]any{openAIResponseAttachmentPart(attachment)}})
 		}
 	}
 	return nil, fmt.Errorf("Responses tool iteration limit exceeded")
@@ -1197,16 +1192,29 @@ func openAIReasoningEffort(effort string) string {
 	return ""
 }
 
+func openAIChatAttachmentPart(attachment ChatAttachment) map[string]any {
+	if strings.HasPrefix(attachment.MimeType, "image/") {
+		return map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:" + attachment.MimeType + ";base64," + attachment.Data}}
+	}
+	return openAIFileContentPart(attachment)
+}
+
+func openAIResponseAttachmentPart(attachment ChatAttachment) map[string]any {
+	dataURL := "data:" + attachment.MimeType + ";base64," + attachment.Data
+	if strings.HasPrefix(attachment.MimeType, "image/") {
+		return map[string]any{"type": "input_image", "image_url": dataURL, "detail": "auto"}
+	}
+	return map[string]any{"type": "input_file", "filename": attachment.Name, "file_data": dataURL}
+}
+
 func openAIMessageContent(message ChatMessage) any {
 	if len(message.Attachments) == 0 {
 		return message.Content
 	}
 	parts := []map[string]any{{"type": "text", "text": message.Content}}
 	for _, attachment := range message.Attachments {
-		if strings.HasPrefix(attachment.MimeType, "image/") && attachment.Data != "" {
-			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:" + attachment.MimeType + ";base64," + attachment.Data}})
-		} else if attachment.MimeType == "application/pdf" && attachment.Data != "" {
-			parts = append(parts, openAIFileContentPart(attachment))
+		if (strings.HasPrefix(attachment.MimeType, "image/") || attachment.MimeType == "application/pdf") && attachment.Data != "" {
+			parts = append(parts, openAIChatAttachmentPart(attachment))
 		} else {
 			parts = append(parts, map[string]any{"type": "text", "text": fmt.Sprintf("[Binary attachment: %s (%s)]", attachment.Name, attachment.MimeType)})
 		}
@@ -1393,6 +1401,9 @@ func (a *App) executeChatTool(request ChatRequest, name, arguments string, deliv
 		if encoded, encodeErr := json.Marshal(visible); encodeErr == nil {
 			fmt.Fprintf(history, "%s (%s): %s\n", name, toolCallDetail(arguments), truncateRunes(string(encoded), 4000))
 		}
+	}
+	if err == nil && strings.HasPrefix(name, "mcp_") {
+		result = splitMCPImages(result)
 	}
 	return result, pending, err
 }
@@ -2127,7 +2138,7 @@ func (a *App) chatAnthropic(request ChatRequest) (*ChatResult, error) {
 			if attachments := dedupeToolAttachments(toolResultAttachments(result)); len(attachments) > 0 {
 				blocks := []map[string]any{{"type": "text", "text": string(encoded)}}
 				for _, attachment := range attachments {
-					blocks = append(blocks, map[string]any{"type": "document", "source": map[string]any{"type": "base64", "media_type": attachment.MimeType, "data": attachment.Data}})
+					blocks = append(blocks, anthropicAttachmentPart(attachment))
 				}
 				toolResult["content"] = blocks
 			}
@@ -2139,16 +2150,22 @@ func (a *App) chatAnthropic(request ChatRequest) (*ChatResult, error) {
 	return nil, fmt.Errorf("Anthropic tool iteration limit exceeded")
 }
 
+func anthropicAttachmentPart(attachment ChatAttachment) map[string]any {
+	kind := "document"
+	if strings.HasPrefix(attachment.MimeType, "image/") {
+		kind = "image"
+	}
+	return map[string]any{"type": kind, "source": map[string]any{"type": "base64", "media_type": attachment.MimeType, "data": attachment.Data}}
+}
+
 func anthropicMessageContent(message ChatMessage) any {
 	if len(message.Attachments) == 0 {
 		return message.Content
 	}
 	parts := []map[string]any{{"type": "text", "text": message.Content}}
 	for _, attachment := range message.Attachments {
-		if strings.HasPrefix(attachment.MimeType, "image/") {
-			parts = append(parts, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": attachment.MimeType, "data": attachment.Data}})
-		} else if attachment.MimeType == "application/pdf" {
-			parts = append(parts, map[string]any{"type": "document", "source": map[string]any{"type": "base64", "media_type": attachment.MimeType, "data": attachment.Data}})
+		if strings.HasPrefix(attachment.MimeType, "image/") || attachment.MimeType == "application/pdf" {
+			parts = append(parts, anthropicAttachmentPart(attachment))
 		} else {
 			parts = append(parts, map[string]any{"type": "text", "text": fmt.Sprintf("[Binary attachment: %s (%s)]", attachment.Name, attachment.MimeType)})
 		}

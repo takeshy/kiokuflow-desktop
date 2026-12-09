@@ -63,9 +63,17 @@ export function ModelProviderManager(
     setBusy(profile.id);
     setError("");
     try {
-      const { chatModels: models, embeddingModels } = await fetchProviderModelCatalog(profile);
+      const { chatModels: models, embeddingModels, verifiedManualModel } = await fetchProviderModelCatalog(profile);
       const current = latest.current.modelProfiles.find(item => item.id === profile.id);
       if (!current || ["endpoint", "apiKey", "provider", "username", "password", "localFramework"].some(key => current[key as keyof ModelProviderProfile] !== profile[key as keyof ModelProviderProfile])) return;
+      if (verifiedManualModel) {
+        if (!current.manualModels?.includes(verifiedManualModel) || !current.enabledModels.includes(verifiedManualModel)) return;
+        onChange(updateModelProfile(latest.current, profile.id, {
+          modelsVerified: true,
+          embeddingModels: embeddingModels.length ? embeddingModels : current.embeddingModels,
+        }));
+        return;
+      }
       const enabledModels = current.enabledModels.filter(model => models.includes(model) || current.manualModels?.includes(model));
       onChange(updateModelProfile(latest.current, profile.id, {
         modelsVerified: true,

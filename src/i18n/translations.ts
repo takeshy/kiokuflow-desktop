@@ -6,6 +6,10 @@ export type LanguageSetting = Language | "system";
 
 export interface TranslationStrings {
   "rag.searchSettings": string;
+  "rag.minVector": string;
+  "rag.minVectorHint": string;
+  "rag.untilMatch": string;
+  "rag.cosine": string;
   "rag.refineModel": string;
   "credentials.unlockTitle": string;
   "credentials.unlockMessage": string;
@@ -526,6 +530,10 @@ export interface TranslationStrings {
 
 const en: TranslationStrings = {
   "rag.searchSettings": "Search settings",
+  "rag.minVector": "Min vector similarity",
+  "rag.minVectorHint": "Only vector candidates must exceed this cosine similarity. Hybrid search also includes BM25 matches and ranks results by RRF.",
+  "rag.untilMatch": "Search until a match (keyword hits ≥1/3, vector-only ≥2/3; up to 1,000 candidates)",
+  "rag.cosine": "Cosine",
   "rag.refineModel": "AI model for suggestions/refine",
   "credentials.unlockTitle": "Unlock saved API keys",
   "credentials.unlockMessage": "Your saved API keys are encrypted and locked. Enter your encryption password to use them.",
@@ -1093,6 +1101,10 @@ const en: TranslationStrings = {
 
 const ja: TranslationStrings = {
   "rag.searchSettings": "検索設定",
+  "rag.minVector": "最小ベクトル類似度",
+  "rag.minVectorHint": "ベクトル候補はコサイン類似度がこの値を超えるものに限ります。ハイブリッド検索ではBM25の一致も含め、RRFで順位を決めます。",
+  "rag.untilMatch": "一致するまで検索（キーワード一致は1/3点以上、ベクトルのみは2/3点以上、最大1,000候補）",
+  "rag.cosine": "コサイン類似度",
   "rag.refineModel": "候補提案・文章調整に使うAIモデル",
   "credentials.unlockTitle": "保存済みAPIキーのロック解除",
   "credentials.unlockMessage": "保存済みのAPIキーは暗号化され、ロックされています。使用するには暗号化パスワードを入力してください。",

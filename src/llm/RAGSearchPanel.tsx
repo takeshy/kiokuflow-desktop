@@ -352,7 +352,7 @@ export function RAGSearchPanel({
       }
       files.push({
         path: `[RAG] ${mediaName(result)}#chunk-${result.chunkIndex}`,
-        content: `[Source: ${result.filePath}] (relevance: ${
+        content: `[Source: ${result.filePath}] (${result.retrievalSource ? "RRF" : "cosine similarity"}: ${
           result.score.toFixed(3)
         })\n\n${result.text}`,
         rag: true,
@@ -573,7 +573,7 @@ export function RAGSearchPanel({
             <div className="rag-search-parameters">
               <label className="settings-check"><input type="checkbox" checked={hybridSearch} onChange={event => setHybridSearch(event.target.checked)} />Hybrid search (BM25 + vector)</label>
               {selectedSetting && <RerankingSelect settings={settings} rag={selectedSetting} ragName={selectedName} value={rerankProvider} onChange={setRerankProvider} onOpenSettings={onOpenSettings} />}
-              <label className="settings-check"><input type="checkbox" checked={untilMatch} disabled={rerankProvider === "off"} onChange={event => setUntilMatch(event.target.checked)} />Search until a match</label>
+              <label className="settings-check"><input type="checkbox" checked={untilMatch} disabled={rerankProvider === "off"} onChange={event => setUntilMatch(event.target.checked)} />{tr("rag.untilMatch")}</label>
               <label>
                 Top K<input
                   type="number"
@@ -586,8 +586,8 @@ export function RAGSearchPanel({
                     )}
                 />
               </label>
-              <label>
-                Score<input
+              <label title={tr("rag.minVectorHint")}>
+                {tr("rag.minVector")}<input
                   type="number"
                   min="0"
                   max="1"
@@ -884,7 +884,7 @@ export function RAGSearchPanel({
                     onChange={() => toggleSelected(index)}
                   />
                   <span className="rag-search-score">
-                    {result.score.toFixed(3)}
+                    {result.retrievalSource ? "RRF" : tr("rag.cosine")} {result.score.toFixed(3)}
                   </span>
                   {result.rerankScore !== undefined && <small>rerank: {result.rerankScore.toFixed(3)}/3</small>}{result.retrievalSource && <small>{result.retrievalSource}</small>}{result.jevUnchecked && <small>Rerank: unscored media (original position kept)</small>}
                 </label>

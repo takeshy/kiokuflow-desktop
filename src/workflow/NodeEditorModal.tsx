@@ -91,7 +91,7 @@ const suggestedProperties: Partial<Record<WorkflowNodeType, string[]>> = {
     "savePathTo",
   ],
   "file-save": ["source", "path", "confirm", "savePathTo"],
-  mcp: ["confirm", "url", "tool", "args", "headers", "saveTo", "saveUiTo"],
+  mcp: ["confirm", "url", "tool", "args", "headers", "saveTo", "saveImageTo", "saveFileTo", "saveUiTo"],
   "gemihub-command": ["command", "path", "text", "metadata", "saveTo"],
   sleep: ["duration"],
   script: ["code", "timeout", "saveTo"],

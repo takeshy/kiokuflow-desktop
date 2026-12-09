@@ -213,7 +213,7 @@ export interface ChatMessage {
   ragUsed?: boolean;
   /** Query the automatic RAG retrieval ran for this turn. */
   ragQuery?: string;
-  ragSources?: Array<{ path: string; pageLabel?: string; score?: number }>;
+  ragSources?: Array<{ path: string; pageLabel?: string; score?: number; retrievalSource?: RAGSearchResult["retrievalSource"] }>;
   webSearchUsed?: boolean;
   webSearchSources?: WebSearchSource[];
   thinking?: string;
@@ -224,6 +224,7 @@ export interface ChatMessage {
   attachedFiles?: ChatAttachedFile[];
   /** Resolved slash commands and file mentions, before attaching file snapshots. */
   promptText?: string;
+  mcpImages?: GeneratedImage[];
   generatedImages?: GeneratedImage[];
   failedWorkflowPath?: string;
   mcpApps?: McpAppInfo[];

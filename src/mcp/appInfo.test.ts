@@ -20,6 +20,18 @@ test("MCP Apps metadata accepts the flat ui/resourceUri key", async () => {
   assertStringIncludes(app?.html ?? "", "<main>Flat</main>");
 });
 
+test("embedded downloads are skipped when looking for an inline MCP App", async () => {
+  const client = { readResource: () => Promise.reject(new Error("unexpected read")) };
+  const downloads = [
+    { type: "resource", resource: { mimeType: "application/pdf", blob: "cGRm" } },
+    { type: "resource", resource: { mimeType: "application/json", text: "{}" } },
+  ];
+  assertEquals(await mcpAppInfoFromResult(client, { content: downloads }, "export", server), undefined);
+  const content = [...downloads, { type: "resource", resource: { text: "<main>Preview</main>" } }];
+  const app = await mcpAppInfoFromResult(client, { content }, "export", server);
+  assertStringIncludes(app?.html ?? "", "<main>Preview</main>");
+});
+
 test("MCP Apps metadata ignores a resource uri outside the ui scheme", async () => {
   let requested = "";
   const app = await mcpAppInfoFromResult({ readResource: (uri) => { requested = uri; return Promise.resolve(null); } }, { content: [{ type: "text", text: "done" }], _meta: { ui: { resourceUri: "https://example.com/app.html" } } }, "render", server);

@@ -53,6 +53,7 @@ function openCodeModels(payload: unknown): string[] {
 }
 
 export interface ProviderModelCatalog {
+  verifiedManualModel?: string;
   chatModels: string[];
   embeddingModels: string[];
 }
@@ -64,6 +65,32 @@ function catalog(chat: string[], embedding: string[] = []): ProviderModelCatalog
 }
 
 export async function fetchProviderModelCatalog(
+  profile: ModelProviderProfile,
+  verifyChat = true,
+): Promise<ProviderModelCatalog> {
+  const enabledManual = profile.enabledModels.filter(id => profile.manualModels?.includes(id));
+  const manualModel = enabledManual.includes(profile.model) ? profile.model : enabledManual[0];
+  const canProbe = verifyChat && profile.provider === "openai" && profile.openAICompatible &&
+    !profile.local && !compatibleProvider(profile) && !!profile.apiKey.trim() && manualModel;
+  let discovered: ProviderModelCatalog = { chatModels: [], embeddingModels: [] };
+  try {
+    discovered = await discoverModels(profile, verifyChat);
+    if (!canProbe || discovered.chatModels.length) return discovered;
+  } catch (error) {
+    if (!canProbe) throw error;
+  }
+  const base = profile.endpoint.replace(/\/+$/, "").replace(/\/chat\/completions$/i, "");
+  const response = await workflowHTTPRequest({
+    url: base + "/chat/completions", method: "POST",
+    headers: { Authorization: `Bearer ${profile.apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: manualModel, messages: [{ role: "user", content: "Reply with OK." }] }),
+  });
+  if (response.status < 200 || response.status >= 300) throw new Error(`Chat verification failed (HTTP ${response.status}).`);
+  if (!JSON.parse(response.body)?.choices?.[0]?.message) throw new Error("Chat verification returned no message.");
+  return { ...discovered, verifiedManualModel: manualModel };
+}
+
+async function discoverModels(
   profile: ModelProviderProfile,
   verifyChat = true,
 ): Promise<ProviderModelCatalog> {

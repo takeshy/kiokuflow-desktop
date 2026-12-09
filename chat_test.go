@@ -1018,3 +1018,73 @@ func TestChatReplaysRetainedGeminiToolResult(t *testing.T) {
 		t.Fatal("omitted history was replayed")
 	}
 }
+
+func TestMCPImageToolContinuation(t *testing.T) {
+	stream := func(data string) string { return "data: " + data + "\n\n" }
+	cases := []struct {
+		name, call, answer, media string
+		chat                      func(*App, ChatRequest) (*ChatResult, error)
+	}{
+		{"Chat Completions", stream(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","function":{"name":"mcp_test_photo","arguments":"{}"}}]}}]}`),
+			stream(`{"choices":[{"delta":{"content":"done"}}]}`), `"type":"image_url"`, (*App).chatOpenAI},
+		{"Responses", `{"output":[{"type":"function_call","call_id":"call-1","name":"mcp_test_photo","arguments":"{}"}]}`,
+			`{"output":[{"type":"message","content":[{"type":"output_text","text":"done"}]}]}`, `"type":"input_image"`,
+			func(app *App, req ChatRequest) (*ChatResult, error) {
+				return app.chatOpenAIResponses(req, req.Endpoint)
+			}},
+		{"Anthropic", stream(`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call-1","name":"mcp_test_photo","input":{}}}`),
+			stream(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}`), `"media_type":"image/png"`, (*App).chatAnthropic},
+		{"Gemini", stream(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"mcp_test_photo","args":{}}}]}}]}`),
+			stream(`{"candidates":[{"content":{"parts":[{"text":"done"}]}}]}`), `"inlineData"`,
+			func(app *App, req ChatRequest) (*ChatResult, error) {
+				return app.chatGeminiCompatible(req, req.Endpoint, nil, "Gemini")
+			}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := NewApp()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			app.ctx = ctx
+			previous := chatHTTPClient
+			defer func() { chatHTTPClient = previous }()
+			requests := 0
+			chatHTTPClient = &http.Client{Transport: chatRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				requests++
+				body := tc.call
+				if requests == 2 {
+					raw, err := io.ReadAll(req.Body)
+					if err != nil {
+						return nil, err
+					}
+					payload := string(raw)
+					if !strings.Contains(payload, tc.media) || !strings.Contains(payload, "caption") || strings.Count(payload, "cGhvdG8=") != 1 {
+						t.Errorf("expected a caption and one native image: %s", payload)
+					}
+					body = tc.answer
+				}
+				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			go func() {
+				for ctx.Err() == nil {
+					app.chatToolMu.Lock()
+					id := ""
+					for key := range app.chatToolCalls {
+						id = key
+						break
+					}
+					app.chatToolMu.Unlock()
+					if id != "" {
+						app.ResolveChatTool(id, `{"content":[{"type":"text","text":"caption"},{"type":"image","mimeType":"image/png","data":"cGhvdG8="}]}`, "")
+						return
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}()
+			result, err := tc.chat(app, ChatRequest{Endpoint: "https://compatible.test/v1", APIKey: "test", Model: "vision", CustomTools: []ChatToolDefinition{{Name: "mcp_test_photo"}}, Messages: []ChatMessage{{Role: "user", Content: "Describe the photo"}}})
+			if err != nil || requests != 2 || result.Content != "done" {
+				t.Fatalf("unexpected continuation: %#v %v (%d requests)", result, err, requests)
+			}
+		})
+	}
+}

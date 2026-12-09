@@ -1,5 +1,8 @@
+import { workflowFiles, workflowSaveTargets } from "./fileOutput";
 import { decisionBranches } from "./parser";
 import { decisionConfig, requestDecisions, parseDecisionQuestions, parseDecisionDefinition } from "../llm/decision";
+import { inlineMcpImages, mcpOutputFiles, mcpOutputFile, type WorkflowMcpFile } from "../mcp/resultContent";
+import { isMcpAppResource, mcpAppResourceUri } from "../mcp/appInfo";
 import { requireMcpApproval } from "../mcp/approval";
 import {
   applyPendingFileAction,
@@ -512,11 +515,13 @@ function parseMcpResponse(
 }
 
 interface McpCallOutput {
+  images: WorkflowMcpFile[];
+  files: WorkflowMcpFile[];
   value: unknown;
   app?: WorkflowMcpApp;
 }
 
-function mcpResultValue(result: Record<string, unknown>): unknown {
+function mcpResultValue(result: Record<string, unknown>, hasMediaOutput: boolean): unknown {
   const content = Array.isArray(result.content)
     ? result.content as Array<{ type?: string; text?: string }>
     : [];
@@ -530,7 +535,7 @@ function mcpResultValue(result: Record<string, unknown>): unknown {
     item.text || ""
   ).join("\n");
   return text || result.structuredContent ||
-    (content.length ? content : result);
+    (hasMediaOutput ? "" : content.length ? content : result);
 }
 
 interface WorkflowMcpClient {
@@ -558,16 +563,8 @@ async function mcpAppFromResult(
   const content = Array.isArray(result.content)
     ? result.content as Array<{ resource?: McpAppResource }>
     : [];
-  const meta = result._meta && typeof result._meta === "object"
-    ? result._meta as Record<string, unknown>
-    : {};
-  const ui = meta.ui && typeof meta.ui === "object"
-    ? meta.ui as Record<string, unknown>
-    : {};
-  const uri = typeof ui.resourceUri === "string" ? ui.resourceUri : "";
-  let resource = content.find((item) =>
-    item.resource?.text || item.resource?.blob
-  )?.resource;
+  const uri = mcpAppResourceUri(result._meta);
+  let resource = content.find(item => isMcpAppResource(item.resource, uri))?.resource;
   if (!resource && uri) resource = await client.readResource(uri) ?? undefined;
   let html = resource?.text || "";
   if (!html && resource?.blob) {
@@ -685,12 +682,18 @@ async function callMcpTool(
   tool: string,
   args: Record<string, unknown>,
   customHeaders: Record<string, string>,
-  skipApproval = false,
+  properties: Record<string, string>,
 ): Promise<McpCallOutput> {
   const { send, close } = await connectWorkflowMcp(url, customHeaders);
   try {
-    const result = await send("tools/call", { name: tool, arguments: args }, skipApproval);
-    const value = mcpResultValue(result);
+    const result = await send("tools/call", { name: tool, arguments: args }, properties.confirm === "false");
+    const value = mcpResultValue(result, !!(properties.saveImageTo || properties.saveFileTo));
+    const images = properties.saveImageTo ? inlineMcpImages(result).map((image, index) =>
+      mcpOutputFile({ mimeType: image.mimeType, blob: image.data }, `mcp-image-${index + 1}`, workflowMimeExtension)) : [];
+    const files = properties.saveFileTo ? await mcpOutputFiles(result, async uri => {
+      const response = await send("resources/read", { uri });
+      return Array.isArray(response.contents) ? response.contents as McpAppResource[] : [];
+    }, workflowMimeExtension) : [];
     const content = Array.isArray(result.content)
       ? result.content as Array<
         {
@@ -700,18 +703,8 @@ async function callMcpTool(
         }
       >
       : [];
-    const meta = result._meta && typeof result._meta === "object"
-      ? result._meta as Record<string, unknown>
-      : {};
-    const ui = meta.ui && typeof meta.ui === "object"
-      ? meta.ui as Record<string, unknown>
-      : {};
-    const resourceUri = typeof ui.resourceUri === "string"
-      ? ui.resourceUri
-      : "";
-    let resource = content.find((item) =>
-      item.resource?.text || item.resource?.blob
-    )?.resource;
+    const resourceUri = mcpAppResourceUri(result._meta);
+    let resource = content.find(item => isMcpAppResource(item.resource, resourceUri))?.resource;
     if (!resource && resourceUri) {
       const read = await send("resources/read", { uri: resourceUri });
       const resources = Array.isArray(read.contents)
@@ -743,7 +736,7 @@ async function callMcpTool(
       } satisfies WorkflowMcpApp
       : undefined;
     if (!app) await close();
-    return { value, app };
+    return { value, app, images, files };
   } catch (error) {
     await close();
     throw error;
@@ -1337,26 +1330,14 @@ async function executeNode(
       > = [];
       for (const name of attachmentNames) {
         const variable = variables.get(name);
-        let path = name, content = "";
         if (variable !== undefined) {
-          try {
-            const data = JSON.parse(String(variable)) as {
-              path?: string;
-              basename?: string;
-              mimeType?: string;
-              contentType?: string;
-              data?: string;
-            };
-            path = data.path || data.basename || name;
-            if (data.contentType === "binary" && data.data) {
-              chatAttachments.push({
-                name: data.basename || path,
-                mimeType: data.mimeType || "application/octet-stream",
-                data: data.data,
-              });
-            } else content = data.data || String(variable);
-          } catch {
-            content = String(variable);
+          for (const file of workflowFiles(String(variable))) {
+            const filename = file.basename || file.path || name;
+            if (file.contentType === "binary") {
+              chatAttachments.push({ name: filename, mimeType: file.mimeType || "application/octet-stream", data: file.data });
+            } else {
+              prompt += `\n\n--- BEGIN FILE: ${filename} ---\n${file.data}\n--- END FILE: ${filename} ---`;
+            }
           }
         } else {
           const file = await readWorkflowWorkspaceFile(
@@ -1372,11 +1353,9 @@ async function executeNode(
               mimeType: dataUrl[1],
               data: dataUrl[2],
             });
-          } else content = file?.content || "";
-        }
-        if (content) {
-          prompt +=
-            `\n\n--- BEGIN FILE: ${path} ---\n${content}\n--- END FILE: ${path} ---`;
+          } else if (file?.content) {
+            prompt += `\n\n--- BEGIN FILE: ${name} ---\n${file.content}\n--- END FILE: ${name} ---`;
+          }
         }
       }
       let commandPrompt = prompt;
@@ -2057,72 +2036,64 @@ async function executeNode(
           `file-save source variable not found: ${sourceName || "(empty)"}`,
         );
       }
-      const raw = String(variables.get(sourceName));
-      let value: {
-        path?: string;
-        mimeType?: string;
-        contentType?: string;
-        data?: string;
-      };
-      try {
-        value = JSON.parse(raw);
-      } catch {
-        value = { data: raw, contentType: "text" };
-      }
-      let path = property(node, "path", variables) || value.path;
-      if (!path) throw new Error("file-save node is missing path.");
-      const extension =
-        typeof (value as { extension?: unknown }).extension === "string"
-          ? (value as { extension?: string }).extension
-          : "";
-      if (!/\.[^/]+$/.test(path) && extension) path += `.${extension}`;
-      const existing = await readWorkflowWorkspaceFile(
-        path,
-        services.interactionMode,
-      );
-      const nextContent = value.contentType === "binary"
-        ? `data:${value.mimeType || workflowMimeType(path).mimeType};base64,${
-          value.data || ""
-        }`
-        : value.data || "";
-      if (boolProperty(node, "confirm", false)) {
-        if (services.interactionMode === "headless") {
-          throw new Error(
-            `Headless workflow cannot confirm saving ${path}. Set confirm: false to allow it.`,
-          );
-        }
-        const confirmation = await requestWorkflowPrompt({
-          kind: "confirm-write",
-          title: "Confirm file save",
+      const files = workflowFiles(String(variables.get(sourceName)));
+      const targets = workflowSaveTargets(files, property(node, "path", variables));
+      const writes: Array<() => Promise<unknown>> = [];
+      for (const { path, file: value } of targets) {
+        const existing = await readWorkflowWorkspaceFile(
           path,
-          mode: "save",
-          content: value.contentType === "binary"
-            ? `[Binary data: ${(value.data || "").length} base64 characters]`
-            : value.data || "",
-          originalContent: existing?.encrypted && value.contentType !== "binary"
-            ? existing.content
-            : undefined,
-        });
-        if (
-          !(confirmation === true ||
-            (confirmation && typeof confirmation === "object" &&
-              "confirmed" in confirmation && confirmation.confirmed))
-        ) throw new Error("File save cancelled.");
-      }
-      if (existing?.encryption) {
-        await writeWorkspaceFile(
-          path,
-          await reencryptFileContent(
-            existing.encryption.sourceContent,
-            nextContent,
-            existing.encryption.password,
-          ),
+          services.interactionMode,
         );
-      } else if (value.contentType === "binary") {
-        await writeWorkspaceBinaryFile(path, value.data || "");
-      } else await writeWorkspaceFile(path, value.data || "");
-      save(variables, node.properties.savePathTo, path);
-      return { output: path };
+        const nextContent = value.contentType === "binary"
+          ? `data:${value.mimeType || workflowMimeType(path).mimeType};base64,${
+            value.data || ""
+          }`
+          : value.data || "";
+        if (boolProperty(node, "confirm", false)) {
+          if (services.interactionMode === "headless") {
+            throw new Error(
+              `Headless workflow cannot confirm saving ${path}. Set confirm: false to allow it.`,
+            );
+          }
+          const confirmation = await requestWorkflowPrompt({
+            kind: "confirm-write",
+            title: "Confirm file save",
+            path,
+            mode: "save",
+            content: value.contentType === "binary"
+              ? `[Binary data: ${(value.data || "").length} base64 characters]`
+              : value.data || "",
+            originalContent: existing?.encrypted && value.contentType !== "binary"
+              ? existing.content
+              : undefined,
+          });
+          if (
+            !(confirmation === true ||
+              (confirmation && typeof confirmation === "object" &&
+                "confirmed" in confirmation && confirmation.confirmed))
+          ) throw new Error("File save cancelled.");
+        }
+        writes.push(async () => {
+          if (existing?.encryption) {
+            await writeWorkspaceFile(
+              path,
+              await reencryptFileContent(
+                existing.encryption.sourceContent,
+                nextContent,
+                existing.encryption.password,
+              ),
+            );
+          } else if (value.contentType === "binary") {
+            await writeWorkspaceBinaryFile(path, value.data || "");
+          } else await writeWorkspaceFile(path, value.data || "");
+        });
+      }
+      // Confirm all destinations before writing any of a batch.
+      for (const write of writes) await write();
+      const paths = targets.map(target => target.path);
+      const output = paths.length === 1 ? paths[0] : paths;
+      save(variables, node.properties.savePathTo, output);
+      return { output };
     }
     case "shell": {
       const command = property(node, "command", variables);
@@ -2194,7 +2165,9 @@ async function executeNode(
           string
         >
         : {};
-      const result = await callMcpTool(url, tool, args, headers, node.properties.confirm === "false");
+      const result = await callMcpTool(url, tool, args, headers, node.properties);
+      save(variables, node.properties.saveImageTo, result.images.length === 1 ? result.images[0] : result.images);
+      save(variables, node.properties.saveFileTo, result.files.length === 1 ? result.files[0] : result.files);
       save(variables, node.properties.saveTo, result.value);
       const mcpAppInfo = result.app
         ? {
