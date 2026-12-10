@@ -231,6 +231,7 @@ export interface ChatMessage {
 }
 
 export interface ChatAttachedFile {
+  workspacePdfReference?: boolean;
   content?: string;
   rag?: boolean;
   path: string;

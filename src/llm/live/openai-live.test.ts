@@ -385,3 +385,17 @@ test("OpenAI waits for an overlapping voice response to finish before following 
   });
   assert.deepEqual(f.sent.at(-1), { type: "response.create" });
 });
+
+test("oversized Live tool output returns a small error and continues the conversation", async () => {
+  const f = fixture(undefined, async () => ({ content: "日本語".repeat(1000) }));
+  Object.assign(f.peer, { sctp: { maxMessageSize: 2048 } });
+  await f.session.start({ ...options, fileAccess: true });
+  f.channel.onmessage?.({ data: JSON.stringify({
+    type: "response.done", response: { status: "completed", output: [
+      { type: "function_call", name: "read_file", call_id: "read-1", arguments: '{"path":"a.pdf"}' },
+    ] },
+  }) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(JSON.stringify(f.sent[0]), /narrower PDF page range/);
+  assert.deepEqual(f.sent[1], { type: "response.create" });
+});

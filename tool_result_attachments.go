@@ -26,6 +26,49 @@ const (
 // Base64 of a PDF inflates by 4/3 and providers cap a whole request near 32 MB.
 const maxNativePdfBytes = 15 * 1024 * 1024
 
+// Leave headroom for tool messages and provider-specific envelopes below a
+// 32 MiB request. Measure the previous wire payload only when a PDF is read.
+const maxPdfResumeBytes = 24 * 1024 * 1024
+
+type pdfToolBudget struct {
+	previousRequest map[string]any
+	remaining       int
+}
+
+func newPdfToolBudget(payload map[string]any) *pdfToolBudget {
+	return &pdfToolBudget{previousRequest: payload, remaining: maxPdfResumeBytes}
+}
+
+func (b *pdfToolBudget) admit(result any) any {
+	if b == nil {
+		return result
+	}
+	pdf, ok := result.(*PdfToolResult)
+	if !ok {
+		for _, media := range toolResultAttachments(result) {
+			b.remaining -= len(media.Data)
+		}
+		return result
+	}
+	if b.previousRequest != nil {
+		encoded, err := json.Marshal(b.previousRequest)
+		if err != nil {
+			return map[string]any{"error": "Could not measure the PDF request size."}
+		}
+		b.remaining -= len(encoded)
+		b.previousRequest = nil
+	}
+	size := 0
+	for _, media := range pdf.attachments {
+		size += len(media.Data)
+	}
+	if size > b.remaining {
+		return map[string]any{"path": pdf.Path, "success": false, "retryable": true, "error": "This PDF excerpt exceeds the remaining request budget. Try fewer pages using startPage and endPage. If even one page does not fit, use a new chat."}
+	}
+	b.remaining -= size
+	return result
+}
+
 // PdfToolResult is a read_file result whose document reaches the model as a native
 // attachment. The payload is unexported so it never lands in the tool result JSON;
 // the provider loop lifts it out with toolResultAttachments and sends it separately.
@@ -174,13 +217,15 @@ func dedupeToolAttachments(attachments []ChatAttachment) []ChatAttachment {
 	if len(attachments) < 2 {
 		return attachments
 	}
-	seen := map[string]bool{}
+	seen := map[ChatAttachment]bool{}
 	deduped := make([]ChatAttachment, 0, len(attachments))
 	for _, attachment := range attachments {
-		if !strings.HasPrefix(attachment.MimeType, "image/") && seen[attachment.Name] {
-			continue
+		if !strings.HasPrefix(attachment.MimeType, "image/") {
+			if seen[attachment] {
+				continue
+			}
+			seen[attachment] = true
 		}
-		seen[attachment.Name] = true
 		deduped = append(deduped, attachment)
 	}
 	return deduped
@@ -261,35 +306,66 @@ func openAIFileContentPart(attachment ChatAttachment) map[string]any {
 	}}
 }
 
-// extractPdfToolText reads a PDF's text layer, labelled by page so the model can cite
-// one. A page range keeps only those pages, and a "[Pages a-b of n]" header tells the
-// model whether there is more to read. A scan has no text layer, so the error says to
-// attach the file instead.
+// Bound both the amount of text sent to the model and the number of pages
+// decoded per tool call. ExtractText works on complete PDFs, so give it small
+// excerpts of the requested range.
+const (
+	maxPdfTextBytes   = 16 * 1024
+	maxPdfTextPages   = 32
+	pdfTextBatchPages = 4
+)
+
 func extractPdfToolText(target, workspacePath string, pages pdfPageRange) (string, error) {
-	extracted, err := pdfsplit.ExtractTextFile(target)
+	data, err := os.ReadFile(target)
 	if err != nil {
-		return "", fmt.Errorf("extract text from %q: %w", workspacePath, err)
+		return "", err
 	}
-	from, to := 1, len(extracted)
-	if pages.isSet() {
-		if from, to, err = pages.resolve(len(extracted), workspacePath); err != nil {
-			return "", err
+	total, err := pdfsplit.PageCount(data)
+	if err != nil {
+		return "", fmt.Errorf("read pages of %q: %w", workspacePath, err)
+	}
+	from, to, err := pages.resolve(total, workspacePath)
+	if err != nil {
+		return "", err
+	}
+	var body strings.Builder
+	last := from - 1
+	limit := min(to, from+maxPdfTextPages-1)
+	// Reserve room for the range header and continuation instructions.
+	for first := from; first <= limit; first += pdfTextBatchPages {
+		end := min(limit, first+pdfTextBatchPages-1)
+		excerpt, err := pdfsplit.ExtractPages(data, first, end)
+		if err != nil {
+			return "", fmt.Errorf("read pages %d-%d of %q: %w", first, end, workspacePath, err)
+		}
+		batch, err := pdfsplit.ExtractText(excerpt)
+		if err != nil {
+			return "", fmt.Errorf("extract text from pages %d-%d of %q: %w", first, end, workspacePath, err)
+		}
+		for _, page := range batch {
+			number := first + page.Number - 1
+			text := strings.TrimSpace(page.Text)
+			if text == "" {
+				text = "[No extractable text on this page. Use a PDF-capable model to inspect the page image.]"
+			}
+			label := fmt.Sprintf("\n\n[Page %d]\n", number)
+			if body.Len()+len(label)+len(text) > maxPdfTextBytes-256 {
+				if number == from {
+					return "", fmt.Errorf("page %d of %q alone exceeds the text budget. Read this page with a PDF-capable model", number, workspacePath)
+				}
+				break
+			}
+			body.WriteString(label)
+			body.WriteString(text)
+			last = number
+		}
+		if last < end {
+			break
 		}
 	}
-	texts := make([]string, 0, to-from+1)
-	for _, page := range extracted {
-		if page.Number < from || page.Number > to {
-			continue
-		}
-		if value := strings.TrimSpace(page.Text); value != "" {
-			texts = append(texts, fmt.Sprintf("[Page %d]\n%s", page.Number, value))
-		}
+	content := fmt.Sprintf("[Pages %d-%d of %d]%s", from, last, total, body.String())
+	if last < to {
+		content += fmt.Sprintf("\n\n[Range incomplete. Continue with startPage=%d and endPage=%d.]", last+1, to)
 	}
-	if len(texts) == 0 {
-		if pages.isSet() {
-			return "", fmt.Errorf("pages %d-%d of %q have no extractable text layer (they are probably scanned). Ask the user to attach the file to the message so the model can see the pages", from, to, workspacePath)
-		}
-		return "", fmt.Errorf("%q has no extractable text layer (it is probably a scan). Ask the user to attach it to the message so the model can see the pages", workspacePath)
-	}
-	return fmt.Sprintf("[Pages %d-%d of %d]\n\n%s", from, to, len(extracted), strings.Join(texts, "\n\n")), nil
+	return content, nil
 }

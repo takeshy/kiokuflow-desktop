@@ -12,6 +12,14 @@ export function attachedActiveFile(
   return file ? { path: file.path, content: file.content } : null;
 }
 
+function pdfReferenceContext(message: ChatMessage) {
+  const prompt = message.promptText ?? message.content;
+  const references = message.attachedFiles?.filter(file => file.workspacePdfReference && file.content !== undefined) ?? [];
+  if (!references.length) return prompt;
+  const paths = references.map(file => JSON.stringify(file.path)).join(", ");
+  return `${prompt}\n\nReferenced Workspace PDF: ${paths}. For questions about this PDF, read the requested pages with the available file tools. For read_file, set startPage and endPage to the same number for a single page. For a named section, use read_pdf_outline if available, or locate its headings from the contents and page ranges. Include subsections and check the boundary page for the next heading at the same or higher level. Use only the requested section.`;
+}
+
 function contextMessage(text: string, files: ContextFile[]): string {
   const textFiles = files.filter((file) => !file.content.startsWith("data:"));
   if (textFiles.length === 0) return text;
@@ -36,11 +44,11 @@ function attachedChatAttachments(files: ContextFile[]) {
 
 export function chatMessageForRequest(message: ChatMessage): ChatMessage {
   const files = (message.attachedFiles ?? []).flatMap(file =>
-    typeof file.content === "string" ? [{ path: file.path, content: file.content }] : []);
+    !file.workspacePdfReference && typeof file.content === "string" ? [{ path: file.path, content: file.content }] : []);
   const attachments = attachedChatAttachments(files);
   return {
     role: message.role,
-    content: contextMessage(message.promptText ?? message.content, files),
+    content: contextMessage(pdfReferenceContext(message), files),
     attachments: attachments.length ? attachments : message.attachments,
     thinking: message.thinking,
     toolHistory: message.toolHistory,
@@ -85,7 +93,7 @@ export function limitReplayedAttachments(
 // including when a skill appends another turn to this request.
 export function cliPrintMessageForRequest(message: ChatMessage): ChatMessage {
   const legacy = [...(message.attachments ?? [])];
-  const attachments = (message.attachedFiles ?? []).map(file => {
+  const attachments = (message.attachedFiles ?? []).filter(file => !file.workspacePdfReference).map(file => {
     const index = legacy.findIndex(item => item.name === file.name || item.name === file.path);
     const saved = index < 0 ? undefined : legacy.splice(index, 1)[0];
     if (file.content === undefined) {
@@ -97,7 +105,7 @@ export function cliPrintMessageForRequest(message: ChatMessage): ChatMessage {
   });
   return {
     role: message.role,
-    content: message.promptText ?? message.content,
+    content: pdfReferenceContext(message),
     attachments: [...attachments, ...legacy],
     thinking: message.thinking,
     toolHistory: message.toolHistory,

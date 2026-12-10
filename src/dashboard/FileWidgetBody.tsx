@@ -2056,6 +2056,7 @@ export function FileWidgetBody({
         <PdfViewer
           key={`${selectionPath}:${pdfReloadVersion}`}
           ref={pdfRef}
+          workspacePath={storedFile?.scope === "workspace" ? storedFile.path : undefined}
           content={documentContent}
           title={fileName}
           scalePercent={viewFontScale}

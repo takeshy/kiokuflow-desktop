@@ -45,6 +45,7 @@ import {
   useReadAloudRate,
   whenReadingSettles,
 } from "./readAloud";
+import { openWorkspacePdf, pdfOutline, pdfOutlineTool } from "./openPdfOutline";
 import { attachedActiveFile, chatMessageForRequest, cliPrintMessageForRequest, hasGoogleSearchHistory, limitReplayedAttachments } from "./chatFileContext";
 import { speechShortcutLabel } from "./speechShortcut";
 import {
@@ -165,6 +166,7 @@ const CHAT_HISTORY_STATE_FILE = "chat-history";
 const initializedHistoryScopes = new Set<string>();
 
 interface AttachedFile {
+  workspacePdfReference?: boolean;
   path: string;
   content: string;
   automatic?: boolean;
@@ -451,7 +453,8 @@ function attachedFileSummary(file: AttachedFile): ChatAttachedFile {
   return {
     path: file.path,
     name: file.path.split(/[\\/]/).at(-1) || file.path,
-    type,
+    type: file.workspacePdfReference ? "pdf" : type,
+    workspacePdfReference: file.workspacePdfReference,
     mimeType,
     automatic: file.automatic,
     content: file.content,
@@ -769,7 +772,8 @@ export function ChatPanel({
   const lastActiveAttachment = activeFile && priorMessages.findLast(message =>
     message.attachedFiles?.some(file => file.path === activeFile.path)
   )?.attachedFiles?.find(file => file.path === activeFile.path);
-  const activeFileRetained = !!activeFile && lastActiveAttachment?.content === activeFile.content;
+  const workspacePdfReference = activeFile?.file?.scope === "workspace" && /\.pdf$/i.test(activeFile.file.path) && !activeFile.content;
+  const activeFileRetained = !workspacePdfReference && !!activeFile && lastActiveAttachment?.content === activeFile.content;
   const saveAsNote = useCallback(async () => {
     if (!activeSession || messages.length === 0 || saveNoteState !== "idle") {
       return;
@@ -1173,9 +1177,9 @@ export function ChatPanel({
         !activeFile || forkAttachmentDraft || activeFileRetained || activeFile.path === dismissedAutomaticPath ||
         withoutAutomatic.some((file) => file.path === activeFile.path)
       ) return withoutAutomatic;
-      return [...withoutAutomatic, { ...activeFile, automatic: true }];
+      return [...withoutAutomatic, { ...activeFile, automatic: true, workspacePdfReference }];
     });
-  }, [activeFile, activeFileRetained, forkAttachmentDraft, dismissedAutomaticPath, activeSession?.id, loading]);
+  }, [activeFile, workspacePdfReference, activeFileRetained, forkAttachmentDraft, dismissedAutomaticPath, activeSession?.id, loading]);
 
   useEffect(() => {
     const scope = workspaceBase || "__session__";
@@ -1506,7 +1510,7 @@ export function ChatPanel({
     forkDraft.current = {
       session: fork.id,
       files: summaries.flatMap(file => typeof file.content === "string"
-        ? [{ path: file.path, content: file.content, rag: file.rag }] : []),
+        ? [{ path: file.path, content: file.content, rag: file.rag, workspacePdfReference: file.workspacePdfReference }] : []),
       legacyCommand: message.draftContent === undefined,
       missing: summaries.some(file => file.content === undefined),
     };
@@ -1689,6 +1693,8 @@ export function ChatPanel({
         return;
       }
     }
+    const pdfReference = attachedFiles.find(file => file.workspacePdfReference);
+    const outlineDocument = pdfReference && settings.fileToolMode !== "none" ? openWorkspacePdf(pdfReference.path) : undefined;
     const fileAtSend = attachedActiveFile(restoredCommand ? forkCommand.current?.filePath : activeFile?.path, attachedFiles);
     let promptText = invokedSkill
       ? skillInvocation?.[2]?.trim() ||
@@ -1941,9 +1947,16 @@ export function ChatPanel({
         setRagWarning(t("chat.ragSearchFailed").replace("{error}", caught instanceof Error ? caught.message : String(caught)));
         return "";
       });
-      const unsubscribeMcp = mcpBindings.length || dynamicRagEnabled
+      const unsubscribeMcp = mcpBindings.length || dynamicRagEnabled || outlineDocument
         ? onChatToolRequest((request) => {
           if (request.streamId !== streamId) return;
+          if (request.name === pdfOutlineTool.name && outlineDocument) {
+            void pdfOutline(outlineDocument, request.arguments.startBookmark).then(
+              result => resolveChatTool(request.requestId, result),
+              () => resolveChatTool(request.requestId, { error: "Cannot read the bookmarks. Use read_file to inspect the contents and page ranges." }),
+            );
+            return;
+          }
           if (request.name === RAG_SEARCH_TOOL_NAME && dynamicRagEnabled) {
             const query = typeof request.arguments.query === "string"
               ? request.arguments.query.trim()
@@ -2065,6 +2078,7 @@ export function ChatPanel({
         skill.name.toLowerCase().includes("dashboard")
       );
       const customTools = [
+        ...(outlineDocument ? [pdfOutlineTool] : []),
         ...skillWorkflowTool(skillsAtSend),
         ...(dashboardSkillActive ? [getWorkflowSpecTool] : []),
         ...okfDocumentTool(knowledge),

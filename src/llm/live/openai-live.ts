@@ -174,17 +174,19 @@ export class OpenAILiveSession {
         )
           .then((results) => {
             if (!this.active || generation !== this.generation) return;
-            for (const { id, result } of results)
-              channel.send(
-                JSON.stringify({
-                  type: "conversation.item.create",
-                  item: {
-                    type: "function_call_output",
-                    call_id: id,
-                    output: JSON.stringify(result),
-                  },
-                }),
-              );
+            const maxBytes = this.peer?.sctp?.maxMessageSize || 64 * 1024;
+            for (const { id, result } of results) {
+              const event = {
+                type: "conversation.item.create",
+                item: { type: "function_call_output", call_id: id, output: JSON.stringify(result) },
+              };
+              let message = JSON.stringify(event);
+              if (new TextEncoder().encode(message).length > maxBytes) {
+                event.item.output = JSON.stringify({ error: "Result too large for Live. Request a smaller result or a narrower PDF page range." });
+                message = JSON.stringify(event);
+              }
+              channel.send(message);
+            }
             this.pendingToolBatches--;
             this.needsToolResponse = true;
             this.continueAfterTools();

@@ -106,3 +106,16 @@ test("provider requests keep tool results attached to their original assistant t
     assertEquals(JSON.parse(JSON.stringify(serialize(message))).toolHistory, message.toolHistory);
   }
 });
+
+test("open Workspace PDFs are referenced by path for page or section reads in API and CLI chat", () => {
+  const ref = { name: "paper.pdf", path: "papers/paper.pdf", type: "pdf" as const, content: "", workspacePdfReference: true };
+  for (const serialize of [chatMessageForRequest, cliPrintMessageForRequest]) {
+    const message = serialize({ role: "user", content: "Introductionの節を翻訳して", attachedFiles: [ref] });
+    assertEquals(message.content.includes('Referenced Workspace PDF: "papers/paper.pdf"'), true);
+    assertEquals(message.content.includes("read_pdf_outline"), true);
+    assertEquals(message.content.includes("--- BEGIN FILE:"), false);
+    assertEquals(message.attachments?.length ?? 0, 0);
+    const missing = serialize({ role: "user", content: "23ページを翻訳して", attachedFiles: [{ ...ref, content: undefined }] });
+    assertEquals(missing.content, "23ページを翻訳して");
+  }
+});

@@ -62,6 +62,7 @@ type ChatRequest struct {
 	EnableWebSearch          bool                 `json:"enableWebSearch,omitempty"`
 	CustomTools              []ChatToolDefinition `json:"customTools,omitempty"`
 	WorkflowSpec             WorkflowSpecContext  `json:"workflowSpecContext,omitempty"`
+	pdfBudget                *pdfToolBudget
 	toolHistory              *strings.Builder
 	ctx                      context.Context
 }
@@ -923,6 +924,7 @@ func (a *App) chatOpenAI(request ChatRequest) (*ChatResult, error) {
 			assistant.ReasoningContent = nil
 		}
 		messages = append(messages, assistant)
+		request.pdfBudget = newPdfToolBudget(payload)
 		roundAttachments := []ChatAttachment{}
 		for _, call := range assistant.ToolCalls {
 			toolsUsed = append(toolsUsed, call.Function.Name)
@@ -1154,6 +1156,7 @@ func (a *App) chatOpenAIResponses(request ChatRequest, endpoint string) (*ChatRe
 			}
 			return &ChatResult{Content: content, Thinking: thinking.String(), ToolsUsed: toolsUsed, Usage: usage, WebSearchSources: webSearchSources(sources)}, nil
 		}
+		request.pdfBudget = newPdfToolBudget(payload)
 		roundAttachments := []ChatAttachment{}
 		for _, call := range calls {
 			arguments := map[string]any{}
@@ -1377,6 +1380,9 @@ func aiWorkspacePath(path string) (string, error) {
 
 func (a *App) executeChatTool(request ChatRequest, name, arguments string, delivery pdfDelivery) (any, *PendingFileAction, error) {
 	result, pending, err := a.runChatTool(request, name, arguments, delivery)
+	if _, ok := result.(*PdfToolResult); ok {
+		result = request.pdfBudget.admit(result)
+	}
 	if history := request.toolHistory; history != nil && history.Len() < 16000 && pending == nil {
 		// Keep only text returned by MCP content blocks. Binary parts and app
 		// metadata can be large and belong only to the turn that requested them.
@@ -1403,7 +1409,7 @@ func (a *App) executeChatTool(request ChatRequest, name, arguments string, deliv
 		}
 	}
 	if err == nil && strings.HasPrefix(name, "mcp_") {
-		result = splitMCPImages(result)
+		result = request.pdfBudget.admit(splitMCPImages(result))
 	}
 	return result, pending, err
 }
@@ -1798,6 +1804,7 @@ func (a *App) chatGeminiCompatible(request ChatRequest, endpoint string, headers
 			continue
 		}
 		functionResponses := []map[string]any{}
+		request.pdfBudget = newPdfToolBudget(payload)
 		roundAttachments := []ChatAttachment{}
 		remaining := functionCallLimit - functionCallCount
 		if remaining <= 10 && lastLimitPrompt != functionCallLimit {
@@ -2110,6 +2117,7 @@ func (a *App) chatAnthropic(request ChatRequest) (*ChatResult, error) {
 				ordered = append(ordered, call)
 			}
 		}
+		request.pdfBudget = newPdfToolBudget(payload)
 		toolResults := []map[string]any{}
 		for _, call := range ordered {
 			input := map[string]any{}

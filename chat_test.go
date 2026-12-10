@@ -308,6 +308,10 @@ func TestAIReadFileAttachesPdfWhenSupported(t *testing.T) {
 // holds WinAnsi text, so extractPdfToolText has a real text layer to pull from.
 func buildTextPDF(t *testing.T, bodies ...string) []byte {
 	t.Helper()
+	return serializeTestPDF(textPageObjects(bodies...))
+}
+
+func textPageObjects(bodies ...string) []string {
 	// Objects: 1 catalog, 2 pages, 3 font, then a page + content pair per body.
 	kids := make([]string, 0, len(bodies))
 	for i := range bodies {
@@ -325,6 +329,10 @@ func buildTextPDF(t *testing.T, bodies ...string) []byte {
 			fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
 		)
 	}
+	return objects
+}
+
+func serializeTestPDF(objects []string) []byte {
 	var b strings.Builder
 	b.WriteString("%PDF-1.4\n%test\n")
 	offsets := make([]int, len(objects)+1)
@@ -475,8 +483,9 @@ func TestDedupeToolAttachments(t *testing.T) {
 		{Name: "a.pdf", MimeType: "application/pdf", Data: "x"},
 		{Name: "a.pdf", MimeType: "application/pdf", Data: "x"},
 		{Name: "b.pdf", MimeType: "application/pdf", Data: "y"},
+		{Name: "a.pdf", MimeType: "application/pdf", Data: "other folder"},
 	})
-	if len(deduped) != 2 || deduped[0].Name != "a.pdf" || deduped[1].Name != "b.pdf" {
+	if len(deduped) != 3 || deduped[0].Name != "a.pdf" || deduped[1].Name != "b.pdf" || deduped[2].Data != "other folder" {
 		t.Fatalf("unexpected dedupe result: %#v", deduped)
 	}
 }
@@ -1084,6 +1093,99 @@ func TestMCPImageToolContinuation(t *testing.T) {
 			result, err := tc.chat(app, ChatRequest{Endpoint: "https://compatible.test/v1", APIKey: "test", Model: "vision", CustomTools: []ChatToolDefinition{{Name: "mcp_test_photo"}}, Messages: []ChatMessage{{Role: "user", Content: "Describe the photo"}}})
 			if err != nil || requests != 2 || result.Content != "done" {
 				t.Fatalf("unexpected continuation: %#v %v (%d requests)", result, err, requests)
+			}
+		})
+	}
+}
+
+func TestPdfTextBudgetKeepsPageBoundaries(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mixed.pdf")
+	body := strings.Repeat("a", 9000)
+	if err := os.WriteFile(path, buildTextPDF(t, "", body, "", body, ""), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := extractPdfToolText(path, "mixed.pdf", pdfPageRange{})
+	if err != nil || len(first) > maxPdfTextBytes || !strings.Contains(first, "[Pages 1-3 of 5]") ||
+		!strings.Contains(first, "[Page 1]\n[No extractable text") || !strings.Contains(first, "[Page 3]\n[No extractable text") ||
+		!strings.Contains(first, "startPage=4 and endPage=5") || strings.Count(first, body) != 1 {
+		t.Fatalf("first range returned %d bytes, err=%v", len(first), err)
+	}
+	next, err := extractPdfToolText(path, "mixed.pdf", pdfPageRange{Start: 4})
+	if err != nil || !strings.Contains(next, "[Pages 4-5 of 5]") || !strings.Contains(next, "[Page 5]\n[No extractable text") || strings.Contains(next, "Continue") {
+		t.Fatalf("invalid continuation, err=%v", err)
+	}
+	if err := os.WriteFile(path, buildTextPDF(t, strings.Repeat("a", maxPdfTextBytes)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := extractPdfToolText(path, "mixed.pdf", pdfPageRange{}); err == nil || !strings.Contains(err.Error(), "page 1") {
+		t.Fatalf("oversized single page: %v", err)
+	}
+}
+
+func TestPdfToolBudgetAccountsForHistoryAndOtherResults(t *testing.T) {
+	payload := map[string]any{"history": "previous media and messages"}
+	encoded, _ := json.Marshal(payload)
+	budget := &pdfToolBudget{previousRequest: payload, remaining: 20 + len(encoded)}
+	makePDF := func(size int) *PdfToolResult {
+		return &PdfToolResult{attachments: []ChatAttachment{{MimeType: "application/pdf", Data: strings.Repeat("a", size)}}}
+	}
+	first, over, smaller := makePDF(12), makePDF(9), makePDF(8)
+	if budget.admit(first) != first {
+		t.Fatal("first excerpt should fit")
+	}
+	if result, ok := budget.admit(over).(map[string]any); !ok || result["retryable"] != true || len(toolResultAttachments(result)) != 0 {
+		t.Fatal("second excerpt should return a retryable tool result")
+	}
+	if budget.admit(smaller) != smaller || budget.remaining != 0 {
+		t.Fatal("a smaller retry should fit exactly")
+	}
+}
+
+func TestReadFileAttachesReadableSelectedPDFPages(t *testing.T) {
+	// Page 1 links to page 2, whose uncompressed content should never be
+	// included in the one-page excerpt, even as an unreachable PDF object.
+	objects := textPageObjects("See next chapter", strings.Repeat("Outside the requested range. ", 5000))
+	objects[3] = strings.Replace(objects[3], "/Contents", "/Annots [8 0 R] /Contents", 1)
+	objects = append(objects, "<< /Type /Annot /Subtype /Link /Rect [0 0 50 12] /Dest [6 0 R /Fit] >>")
+	encrypted, err := os.ReadFile(filepath.Join("testdata", "readable-encrypted.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		data []byte
+		page int
+		want string
+	}{
+		{"encrypted", encrypted, 2, "Introduction in an encrypted PDF"},
+		{"internal-link", serializeTestPDF(objects), 1, "See next chapter"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workspace := t.TempDir()
+			if err := os.WriteFile(filepath.Join(workspace, "book.pdf"), tc.data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			app := NewApp()
+			app.workspaceState = testWorkspaceState(t, workspace)
+			args := fmt.Sprintf(`{"path":"book.pdf","startPage":%d,"endPage":%d}`, tc.page, tc.page)
+			result, _, err := app.executeFileTool("read_file", args, pdfAttach)
+			if err != nil {
+				t.Fatal(err)
+			}
+			media := toolResultAttachments(result)
+			if len(media) != 1 || media[0].MimeType != "application/pdf" {
+				t.Fatal("expected one native PDF attachment")
+			}
+			data, err := base64.StdEncoding.DecodeString(media[0].Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pages, err := pdfsplit.ExtractText(data)
+			if err != nil || len(pages) != 1 || strings.TrimSpace(pages[0].Text) != tc.want {
+				t.Fatalf("unexpected excerpt text: %v, %v", pages, err)
+			}
+			if tc.name == "internal-link" && len(data) > 8*1024 {
+				t.Fatalf("single short page included link target: %d bytes", len(data))
 			}
 		})
 	}

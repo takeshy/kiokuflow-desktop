@@ -15,6 +15,7 @@ import {
   PDFDataRangeTransport,
   version,
 } from "pdfjs-dist";
+import { registerWorkspacePdf } from "../llm/openPdfOutline";
 import { PdfPageWindow, type PdfPosition } from "./pdfPageWindow";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { useI18n } from "../i18n/context";
@@ -76,6 +77,7 @@ function highlightMatch(layer: HTMLElement, match: SearchMatch) {
 export const PdfViewer = forwardRef<PdfViewerHandle, {
   content: string;
   title: string;
+  workspacePath?: string;
   scalePercent: number;
   onTextLayerRendered?: (page: number, root: HTMLElement) => void;
   onPagesReady?: (root: HTMLElement) => void;
@@ -86,6 +88,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
     {
       content,
       title,
+      workspacePath,
       scalePercent,
       onTextLayerRendered,
       onPagesReady,
@@ -124,6 +127,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
       currentPageRef.current = 1;
       if (!content || !container) return;
       let cancelled = false;
+      let unregister: (() => void) | undefined;
       let task: ReturnType<typeof getDocument> | undefined;
 
       void (async () => {
@@ -166,6 +170,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
                   onCurrentPageChangeRef.current?.(number);
                 });
               windowRef.current = pages;
+              if (workspacePath) unregister = registerWorkspacePdf(workspacePath, doc);
               setPageCount(doc.numPages);
               onPagesReadyRef.current?.(container);
               return;
@@ -186,6 +191,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
       })();
       return () => {
         cancelled = true;
+        unregister?.();
         searchVersionRef.current++;
         searchMatchRef.current = null;
         windowRef.current?.destroy();
@@ -193,7 +199,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
         docRef.current = null;
         void task?.destroy().catch(() => undefined);
       };
-    }, [content]);
+    }, [content, workspacePath]);
 
     useEffect(() => { windowRef.current?.setZoom(scalePercent); }, [scalePercent]);
 
