@@ -530,6 +530,7 @@ interface WailsAppApi {
   ListWorkspaceDirectoryEntries: (
     path: string,
   ) => Promise<DirectoryFileEntry[]>;
+  ReadWorkspaceFileBase64: (path: string) => Promise<string>;
   ReadWorkspaceFile: (path: string) => Promise<LocalFileResult>;
   WriteLiveNote: (workspace: string, name: string, path: string, content: string, editorContent: string | null) => Promise<string>;
   ReadLiveWorkspaceTool: (workspace: string, name: string, argumentsJSON: string) => Promise<unknown>;
@@ -936,6 +937,12 @@ export async function listWorkspaceDirectoryEntries(
   path: string,
 ): Promise<DirectoryFileEntry[]> {
   return await appApi()?.ListWorkspaceDirectoryEntries(path) ?? [];
+}
+
+export async function readWorkspaceFileBase64(path: string): Promise<string> {
+  const api = appApi();
+  if (!api) throw new Error("Workspace file reading requires the desktop app.");
+  return await api.ReadWorkspaceFileBase64(path);
 }
 
 export async function readWorkspaceFile(

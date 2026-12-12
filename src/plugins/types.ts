@@ -155,6 +155,7 @@ export interface PluginAPI {
   workspaceFiles?: {
     current(): Promise<PluginFileRoot | null>;
     inventory(): Promise<DirectoryFileEntry[]>;
+    readBase64?(path: string): Promise<string>;
     read(path: string): Promise<string>;
     create(path: string, content: string | ArrayBuffer): Promise<void>;
     update(path: string, content: string | ArrayBuffer): Promise<void>;

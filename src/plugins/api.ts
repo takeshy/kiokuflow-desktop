@@ -14,6 +14,7 @@ import {
   listWorkspaceFiles,
   readFile,
   readWorkspaceFile,
+  readWorkspaceFileBase64,
   renameFile,
   renameWorkspaceFile,
   searchFiles,
@@ -300,6 +301,9 @@ export function createPluginAPI(
           : null;
       },
       inventory: listWorkspaceFiles,
+      readBase64(path) {
+        return readWorkspaceFileBase64(pluginFilePath(path, "workspace"));
+      },
       async read(path) {
         const result = await readWorkspaceFile(
           pluginFilePath(path, "workspace"),

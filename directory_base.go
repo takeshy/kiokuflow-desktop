@@ -274,7 +274,7 @@ func (a *App) ListWorkspaceTree() ([]FileTreeNode, error) {
 // separate from FileInventory because Files and Workspace files have
 // different lifecycle and sync scopes.
 func (a *App) ListWorkspaceFiles() ([]DirectoryFileEntry, error) {
-	return fileInventoryForBase(a.GetWorkspacePath())
+	return scanInventory(a.GetWorkspacePath(), true)
 }
 
 // ListWorkspaceDirectoryFiles returns file paths below one Workspace directory
@@ -382,6 +382,20 @@ func (a *App) ReadWorkspaceFile(path string) (*LocalFileResult, error) {
 	}
 	result.Path = filepath.ToSlash(strings.TrimSpace(path))
 	return result, nil
+}
+
+// ReadWorkspaceFileBase64 transports the original bytes, including files
+// whose viewer intentionally returns an empty download-only placeholder.
+func (a *App) ReadWorkspaceFileBase64(path string) (string, error) {
+	target, err := a.workspacePath(path, false)
+	if err != nil {
+		return "", err
+	}
+	content, err := os.ReadFile(target)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(content), nil
 }
 
 // TryCreateWorkspaceFile returns false when the name is already in use.
@@ -814,7 +828,17 @@ func excludedInventoryDirectory(name string) bool {
 }
 
 func fileInventoryForBase(base string) ([]DirectoryFileEntry, error) {
+	return scanInventory(base, false)
+}
+
+// A partial sync inventory would make unreadable files look deleted.
+// The ordinary Files view can still skip unavailable files and avoid
+// hashing download-only attachments.
+func scanInventory(base string, forSync bool) ([]DirectoryFileEntry, error) {
 	if base == "" {
+		if forSync {
+			return nil, fmt.Errorf("no active Workspace")
+		}
 		return []DirectoryFileEntry{}, nil
 	}
 	result := make([]DirectoryFileEntry, 0)
@@ -833,41 +857,53 @@ func fileInventoryForBase(base string) ([]DirectoryFileEntry, error) {
 		}
 		info, err := entry.Info()
 		if err != nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(base, path)
-		if isBinaryFileName(entry.Name()) {
-			checksum := ""
-			// Files transported through the Workspace API need a content checksum
-			// for Drive sync conflict resolution. Hash them as a stream and cache
-			// by size+mtime so repeated inventories do not reread large media.
-			if shouldReadAsDataURL(entry.Name()) {
-				checksum, _ = streamedFileMD5(path, info)
+			if forSync {
+				return err
 			}
-			result = append(result, DirectoryFileEntry{
-				Path: filepath.ToSlash(rel), Size: info.Size(), CreatedTime: fileCreatedTime(path, info), ModTime: info.ModTime().UnixMilli(), MD5: checksum, Binary: true,
-			})
 			return nil
 		}
-		checksum, err := streamedFileMD5(path, info)
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		rel, err := filepath.Rel(base, path)
 		if err != nil {
-			return nil
+			return err
 		}
-		file, err := os.Open(path)
-		if err != nil {
-			return nil
+		item := DirectoryFileEntry{Path: filepath.ToSlash(rel), Size: info.Size(), CreatedTime: fileCreatedTime(path, info), ModTime: info.ModTime().UnixMilli(), Binary: isBinaryFileName(entry.Name())}
+		if forSync || !shouldShowDownloadOnly(entry.Name()) {
+			item.MD5, err = streamedFileMD5(path, info)
+			if err != nil {
+				if forSync {
+					return fmt.Errorf("hash %s: %w", rel, err)
+				}
+				if !item.Binary {
+					return nil
+				}
+			}
 		}
-		sample := make([]byte, 8192)
-		count, _ := file.Read(sample)
-		_ = file.Close()
-		binary := bytes.IndexByte(sample[:count], 0) >= 0
-		result = append(result, DirectoryFileEntry{
-			Path: filepath.ToSlash(rel), Size: info.Size(), CreatedTime: fileCreatedTime(path, info), ModTime: info.ModTime().UnixMilli(),
-			MD5: checksum, Binary: binary,
-		})
+		if !item.Binary {
+			file, err := os.Open(path)
+			if err != nil {
+				if forSync {
+					return err
+				}
+				return nil
+			}
+			var sample [8192]byte
+			count, readErr := file.Read(sample[:])
+			_ = file.Close()
+			if forSync && readErr != nil && readErr != io.EOF {
+				return readErr
+			}
+			item.Binary = bytes.IndexByte(sample[:count], 0) >= 0
+		}
+		result = append(result, item)
 		return nil
 	})
-	return result, err
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func (a *App) WriteBinaryFile(path, contentBase64 string) error {

@@ -391,3 +391,39 @@ func TestInspectLocalPathDistinguishesDirectoryAndFile(t *testing.T) {
 		t.Fatalf("unexpected file info: %#v", fileInfo)
 	}
 }
+
+func TestWorkspaceSyncReadsDownloadOnlyFiles(t *testing.T) {
+	dir := t.TempDir()
+	app := NewApp()
+	app.workspaceState = testWorkspaceState(t, dir)
+	data := []byte("PK\x03\x04\x00\xff")
+	want := base64.StdEncoding.EncodeToString(data)
+	sum := md5.Sum(data)
+	for _, name := range []string{"test.docx", "test.xlsx", "test.zip", "test.custom"} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := app.ReadWorkspaceFileBase64("workspace://" + name)
+		if err != nil || got != want {
+			t.Fatalf("%s read: %q %v", name, got, err)
+		}
+	}
+	items, err := app.ListWorkspaceFiles()
+	if err != nil || len(items) != 4 {
+		t.Fatalf("inventory: %#v %v", items, err)
+	}
+	for _, item := range items {
+		if !item.Binary || item.MD5 != hex.EncodeToString(sum[:]) {
+			t.Fatalf("wrong sync metadata: %#v", item)
+		}
+	}
+	if _, err := app.ReadWorkspaceFileBase64("../outside"); err == nil {
+		t.Fatal("accepted traversal")
+	}
+	if _, err := app.ReadWorkspaceFileBase64("missing"); err == nil {
+		t.Fatal("accepted missing file")
+	}
+	if items, err := scanInventory(filepath.Join(dir, "missing"), true); err == nil || items != nil {
+		t.Fatal("returned a partial inventory")
+	}
+}
