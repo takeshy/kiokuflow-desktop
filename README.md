@@ -187,6 +187,8 @@ speak during a reply to interrupt it. Ending the call appends the transcript
 to the current chat, where the usual history settings apply.
 
 The call can use recent chat messages as context. Read-only Workspace access and
+Gemini defaults to `gemini-4-live` in Fast mode. Choose LOW, MEDIUM or HIGH to enable thinking.
+
 RAG search and Markdown note creation/appending can be enabled independently. Writing is available when Workspace tools permit edits. Gemini Extended Thinking offers LOW, MEDIUM and HIGH levels. The speaker selector appears when the WebView exposes output devices. Gemini calls also offer **Web search
 (Google)**. Search suggestions and the transcript for a search-enabled call
 are shown in the Live sidebar and are not saved to chat history.

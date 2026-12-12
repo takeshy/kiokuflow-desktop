@@ -7,7 +7,7 @@ import type { ChatSettings } from "../settings";
 import { speechErrorMessage } from "../speechErrors";
 import { RAG_SEARCH_TOOL_NAME } from "../chatRagTool";
 import { GeminiLiveSession } from "./gemini-live";
-import { GEMINI_LIVE_MODELS, GEMINI_LIVE_VOICES } from "./gemini-live-config";
+import { EXTENDED_THINKING_MODEL, GEMINI_4_LIVE, GEMINI_LIVE_MODELS, GEMINI_LIVE_VOICES } from "./gemini-live-config";
 import { OpenAILiveSession, LIVE_MODELS, LIVE_VOICES } from "./openai-live";
 import {
   liveAPIKey,
@@ -55,7 +55,7 @@ export function LiveConversation({
   );
   const [state, setState] = useState<LiveState>("idle");
   const [model, setModel] = useState<string>("");
-  const [thinkingLevel, setThinkingLevel] = useState<"LOW" | "MEDIUM" | "HIGH">("LOW");
+  const [thinkingLevel, setThinkingLevel] = useState<"LOW" | "MEDIUM" | "HIGH">();
   const [speaker, setSpeaker] = useState("");
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
   const [voice, setVoice] = useState<string>("");
@@ -286,12 +286,14 @@ export function LiveConversation({
               ))}
             </select>
           </label>
-          {selectedModel === "gemini-3.8-live-extended-thinking" && <label className="settings-field">
+          {(selectedModel === EXTENDED_THINKING_MODEL || selectedModel === GEMINI_4_LIVE) && <label className="settings-field">
             <span>{t("live.thinkingLevel")}</span>
-            <select value={thinkingLevel} disabled={!canConfigure} onChange={event => {
+            <select value={thinkingLevel ?? (selectedModel === GEMINI_4_LIVE ? "" : "LOW")} disabled={!canConfigure} onChange={event => {
               const level = event.target.value;
-              if (level === "LOW" || level === "MEDIUM" || level === "HIGH") setThinkingLevel(level);
+              if (level === "") setThinkingLevel(undefined);
+              else if (level === "LOW" || level === "MEDIUM" || level === "HIGH") setThinkingLevel(level);
             }}>
+              {selectedModel === GEMINI_4_LIVE && <option value="">{t("live.fast")}</option>}
               {["LOW", "MEDIUM", "HIGH"].map(level => <option key={level}>{level}</option>)}
             </select>
           </label>}

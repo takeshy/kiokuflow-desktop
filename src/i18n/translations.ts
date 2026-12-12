@@ -66,6 +66,7 @@ export interface TranslationStrings {
   "chat.forkLegacyCommand": string;
   "chat.pasteFailed": string;
   "live.thinkingLevel": string;
+  "live.fast": string;
   "live.speaker": string;
   "live.defaultSpeaker": string;
   "live.writeAccess": string;
@@ -601,6 +602,7 @@ const en: TranslationStrings = {
   "chat.forkLegacy": "This older message only saved attachment names. Reattach the files before sending.",
   "chat.pasteFailed": "Could not read the pasted image.",
   "live.thinkingLevel": "Thinking level",
+  "live.fast": "Fast",
   "live.speaker": "Speaker",
   "live.defaultSpeaker": "System default",
   "live.writeAccess": "Allow creating and appending Workspace notes",
@@ -1172,6 +1174,7 @@ const ja: TranslationStrings = {
   "chat.forkLegacy": "この過去のメッセージには添付名のみ保存されています。送信前にファイルを再添付してください。",
   "chat.pasteFailed": "貼り付けた画像を読み込めませんでした。",
   "live.thinkingLevel": "推論レベル",
+  "live.fast": "高速",
   "live.speaker": "スピーカー",
   "live.defaultSpeaker": "システムの既定",
   "live.writeAccess": "ワークスペースのノートの作成と追記を許可",

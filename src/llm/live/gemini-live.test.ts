@@ -303,6 +303,18 @@ test("Gemini Live waits for setup, streams PCM with an ephemeral token, mutes an
   assert.equal(socket.closed, true);
 });
 
+test("Gemini 4 Live defaults to fast conversation and supports non-blocking tools when thinking", async () => {
+  for (const thinkingLevel of [undefined, "MEDIUM"] as const) {
+    const f = fixture(undefined, undefined, { model: "gemini-4-live", thinkingLevel, ragEnabled: true });
+    await f.connect();
+    const setup = JSON.parse(f.sockets[0].sent[0]).setup;
+    assert.equal(setup.model, "models/gemini-4-live");
+    assert.deepEqual(setup.generationConfig.thinkingConfig, thinkingLevel ? { thinkingLevel } : undefined);
+    assert.equal(setup.tools[0].functionDeclarations[0].behavior, thinkingLevel ? "NON_BLOCKING" : undefined);
+    f.session.stop();
+  }
+});
+
 test("Gemini combines native Google Search with RAG when Workspace file access is disabled", async () => {
   const callTool = vi.fn(async () => ({
     results: [{ filePath: "note.md", text: "Indexed content" }],
