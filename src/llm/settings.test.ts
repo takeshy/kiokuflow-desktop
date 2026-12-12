@@ -459,7 +459,7 @@ test("Transcribe presets persist both backends without sharing API keys", () => 
     ...defaultSpeechSettings,
     apiKey: "openai-secret",
   }, "gemini-transcribe");
-  assertEquals(gemini.model, "gemini-3.5-transcribe");
+  assertEquals(gemini.model, "gemini-transcribe-1");
   assertEquals(gemini.language, "auto");
   assertEquals(gemini.apiKey, "");
   assertEquals(loadSpeechSettings(gemini), gemini);
@@ -496,7 +496,7 @@ test("old Cloud STT settings migrate to Transcribe without reusing Cloud STT cre
     silenceSeconds: 5,
   });
   assertEquals(migrated.endpointType, "gemini-transcribe");
-  assertEquals(migrated.model, "gemini-3.5-transcribe");
+  assertEquals(migrated.model, "gemini-transcribe-1");
   assertEquals(
     migrated.baseUrl,
     "https://generativelanguage.googleapis.com/v1beta",

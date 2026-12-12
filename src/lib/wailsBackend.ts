@@ -615,6 +615,7 @@ interface WailsAppApi {
       apiKey: string;
       language: string;
       vertexProjectId?: string;
+      vertexLocation?: string;
     },
   ) => Promise<string>;
   SendLiveSpeechAudio: (sessionID: string, audio: string) => Promise<void>;
@@ -746,6 +747,7 @@ export const liveSpeechTransport = {
       apiKey: string;
       language: string;
       vertexProjectId?: string;
+      vertexLocation?: string;
     },
   ) => {
     const api = appApi();
@@ -1590,7 +1592,7 @@ export async function speechHTTPRequest(
 ): Promise<ExternalHTTPResponse> {
   const api = appApi();
   if (!api) throw new Error("音声認識APIにはデスクトップアプリが必要です。");
-  if (new URL(request.url).hostname === "aiplatform.googleapis.com") {
+  if (["aiplatform.googleapis.com", "aiplatform.us.rep.googleapis.com", "aiplatform.eu.rep.googleapis.com"].includes(new URL(request.url).hostname)) {
     return await api.VertexSpeechHTTPRequest(request);
   }
   return await api.WorkflowHTTPRequest(request);

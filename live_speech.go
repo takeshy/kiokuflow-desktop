@@ -22,6 +22,7 @@ var vertexProjectIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
 const liveSpeechFinalizeTimeout = 10 * time.Second
 
 type LiveSpeechSettings struct {
+	VertexLocation  string `json:"vertexLocation"`
 	EndpointType    string `json:"endpointType"`
 	APIKey          string `json:"apiKey"`
 	Language        string `json:"language"`
@@ -83,12 +84,17 @@ func (a *App) StartLiveSpeech(settings LiveSpeechSettings) (string, error) {
 		endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 		headers.Set("x-goog-api-key", settings.APIKey)
 	default:
+		host := vertexSpeechHost(settings.VertexLocation)
+		if host == "" {
+			cancel()
+			return "", errors.New("invalid Vertex AI speech location")
+		}
 		token, err := a.vertexOAuthAccessToken()
 		if err != nil {
 			cancel()
 			return "", err
 		}
-		endpoint = "wss://aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent"
+		endpoint = "wss://" + host + "/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent"
 		headers.Set("Authorization", "Bearer "+token)
 	}
 	conn, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: headers, HTTPClient: &http.Client{Transport: publicNetworkTransport()}})
@@ -130,9 +136,14 @@ func liveSpeechSetup(settings LiveSpeechSettings) any {
 	if language != "" {
 		languages = append(languages, language)
 	}
-	model := "models/gemini-3.5-transcribe-live"
+	model := "models/gemini-transcribe-live-1"
 	if settings.EndpointType == "vertex-transcribe" {
-		model = fmt.Sprintf("projects/%s/locations/global/publishers/google/models/gemini-3.5-transcribe-live-preview", settings.VertexProjectID)
+		location := settings.VertexLocation
+		if location == "" || location == "global" {
+			location = "global"
+			model = "models/gemini-3.5-transcribe-live-preview"
+		}
+		model = fmt.Sprintf("projects/%s/locations/%s/publishers/google/%s", settings.VertexProjectID, location, model)
 	}
 	return map[string]any{"setup": map[string]any{"model": model, "generationConfig": map[string]any{"responseModalities": []string{"TEXT"}}, "inputAudioTranscription": map[string]any{"languageCodes": languages, "mode": "SMART"}}}
 }

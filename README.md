@@ -123,7 +123,7 @@ kiokuflow-desktop remains a local document and knowledge workspace.
 ## Voice input
 
 In voice input settings, select the speech recognition API option to choose
-OpenAI, whisper.cpp, an OpenAI-compatible API, or Gemini 3.5 Transcribe.
+OpenAI, whisper.cpp, an OpenAI-compatible API, or Gemini Transcribe.
 Gemini and OpenAI reuse the matching API key registered in AI settings, regardless
 of the active chat provider. When no matching key is configured, a speech-only
 key can be entered. Registering an AI key automatically takes priority.
@@ -134,10 +134,10 @@ API, or Vertex AI. Interim text appears in the Chat draft while you speak.
 Speech settings also support question, line-break, exclamation and send commands,
 plus replacement rules such as `daily note => /daily`.
 
-- **AI Studio**: use a Gemini API key.
+- **AI Studio**: use a Gemini API key for `gemini-transcribe-1` (recorded) and `gemini-transcribe-live-1` (live).
 - **Vertex AI**: reuse the current Google login and Project ID from AI settings,
   automatically following changes. No separate speech connection settings are needed.
-  Enable the Vertex AI API and ensure access to the model. This uses `gemini-3.5-transcribe-preview` in `global`.
+  Enable the Vertex AI API and ensure access to the model. Choose `us` or `eu` in voice settings for the Transcribe 1 models. The default `global` location uses the 3.5 preview models.
 
 For recorded and live transcription, choose a microphone in **Voice input →
 Microphone and language**. **Test microphone** checks the selected device and

@@ -21,6 +21,10 @@ test("recorded speech routes Vertex to native OAuth and AI Studio to the API-key
       main: {
         App: {
           VertexSpeechHTTPRequest: (request: ExternalHTTPRequest) => {
+            const location = new URL(request.url).pathname.split("/")[5];
+            const host = location === "global" ? "aiplatform.googleapis.com" : `aiplatform.${location}.rep.googleapis.com`;
+            const model = location === "global" ? "gemini-3.5-transcribe-preview" : "gemini-transcribe-1";
+            assertEquals(request.url, `https://${host}/v1beta1/projects/test-project/locations/${location}/publishers/google/models/${model}:generateContent`);
             calls.push("vertex");
             assertEquals(request.headers?.Authorization, undefined);
             assertEquals(request.headers?.["x-goog-api-key"], undefined);
@@ -36,11 +40,15 @@ test("recorded speech routes Vertex to native OAuth and AI Studio to the API-key
     },
   };
   try {
-    for (
-      const endpointType of ["vertex-transcribe", "gemini-transcribe"] as const
-    ) {
+    for (const [endpointType, vertexLocation] of [
+      ["vertex-transcribe", "global"],
+      ["vertex-transcribe", "us"],
+      ["vertex-transcribe", "eu"],
+      ["gemini-transcribe", "global"],
+    ] as const) {
       const settings = {
         ...selectSpeechEndpoint(defaultSpeechSettings, endpointType),
+        vertexLocation,
         apiKey: "ai-studio-key",
         vertexProjectId: "test-project",
       };
@@ -54,7 +62,7 @@ test("recorded speech routes Vertex to native OAuth and AI Studio to the API-key
         "認識結果",
       );
     }
-    assertEquals(calls, ["vertex", "gemini"]);
+    assertEquals(calls, ["vertex", "vertex", "vertex", "gemini"]);
     scope.window = {};
     await assertRejects(
       () =>

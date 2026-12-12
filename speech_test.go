@@ -34,6 +34,20 @@ func TestVertexSpeechUsesStoredOAuthOnlyForTranscribe(t *testing.T) {
 	}
 }
 
+func TestRegionalSpeechEndpoints(t *testing.T) {
+	for _, location := range []string{"us", "eu"} {
+		host := "aiplatform." + location + ".rep.googleapis.com"
+		url := "https://" + host + "/v1beta1/projects/project-1/locations/" + location + "/publishers/google/models/gemini-transcribe-1:generateContent"
+		if !validVertexSpeechURL(url) || validVertexSpeechURL(strings.Replace(url, "/locations/"+location, "/locations/global", 1)) || validVertexSpeechURL(strings.Replace(url, host, "aiplatform.googleapis.com", 1)) {
+			t.Fatalf("unexpected endpoint validation for %s", location)
+		}
+		setup := liveSpeechSetup(LiveSpeechSettings{EndpointType: "vertex-transcribe", VertexProjectID: "project-1", VertexLocation: location}).(map[string]any)["setup"].(map[string]any)
+		if setup["model"] != "projects/project-1/locations/"+location+"/publishers/google/models/gemini-transcribe-live-1" {
+			t.Fatalf("unexpected setup: %v", setup)
+		}
+	}
+}
+
 func TestVertexSpeechAuthErrorsAreRedacted(t *testing.T) {
 	request := ExternalHTTPRequest{URL: "https://aiplatform.googleapis.com/v1beta1/projects/test-project/locations/global/publishers/google/models/gemini-3.5-transcribe-preview:generateContent", Method: "POST"}
 	_, err := vertexSpeechHTTPRequest(request, func() (string, error) { return "", errors.New("secret OAuth response") }, func(ExternalHTTPRequest) (*ExternalHTTPResponse, error) {

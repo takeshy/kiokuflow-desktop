@@ -100,7 +100,7 @@ account、network接続がなくても、kiokuflow-desktopはローカルのド�
 ## 音声入力
 
 設定の「音声入力」で「音声認識API」を選ぶと、OpenAI、whisper.cpp、
-OpenAI互換API、Gemini 3.5 Transcribeを切り替えられます。
+OpenAI互換API、Gemini Transcribeを切り替えられます。
 Gemini／OpenAIは、現在チャットで選択中のAIに関係なく、AI設定に登録済みの対応するAPIキーを使用します。
 未登録の場合だけ音声入力用のAPIキーを設定できます。AI設定へ登録すると、自動でそちらに切り替わります。
 Transcribeは次の2つの接続方法に対応しています。
@@ -113,7 +113,7 @@ Transcribeは次の2つの接続方法に対応しています。
 - **AI Studio**：Gemini APIキーを使用します。
 - **Vertex AI**：現在のAI設定のGoogleログインとProject IDを使用し、変更にも自動追従します。
   音声用の接続設定は不要です。Vertex AI APIの有効化とモデルの利用権限が必要です。
-  現在は `global` リージョンの `gemini-3.5-transcribe-preview` を使用します。
+  音声設定で `us` または `eu` を選ぶと、AI Studio と同じく録音に `gemini-transcribe-1`、ライブに `gemini-transcribe-live-1` を使用します。既定の `global` では 3.5 プレビュー版を使用します。
 
 録音方式と Live transcription では、設定の「音声入力 > マイクと言語」でマイクを選べます。
 「マイクを確認」を押すと、選択した機器への接続を確認し、機器一覧を更新します。

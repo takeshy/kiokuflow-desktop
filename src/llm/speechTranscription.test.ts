@@ -368,7 +368,7 @@ test("Transcribe sends WAV inline data to fixed Gemini and Vertex models with is
         request.url,
         vertex
           ? "https://aiplatform.googleapis.com/v1beta1/projects/test-project/locations/global/publishers/google/models/gemini-3.5-transcribe-preview:generateContent"
-          : "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent",
+          : "https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent",
       );
       assertEquals(request.method, "POST");
       assertEquals(

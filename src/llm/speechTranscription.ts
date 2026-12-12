@@ -1,5 +1,5 @@
 import { SpeechError } from "./speechErrors";
-import { defaultSpeechSettings, isGeminiSpeech, type SpeechSettings } from "./settings";
+import { defaultSpeechSettings, geminiSpeechModel, isGeminiSpeech, type SpeechSettings } from "./settings";
 import type {
   ExternalHTTPRequest,
   ExternalHTTPResponse,
@@ -12,20 +12,27 @@ import {
   trailingSpeechCommand,
 } from "./speechText";
 
+function vertexSpeechHost(location: SpeechSettings["vertexLocation"] = "global"): string {
+  return location === "us" || location === "eu"
+    ? `aiplatform.${location}.rep.googleapis.com`
+    : "aiplatform.googleapis.com";
+}
+
 export function transcriptionURL(
   baseUrl: string,
   endpointType: SpeechSettings["endpointType"] = "openai",
   vertexProjectId = "",
+  vertexLocation: SpeechSettings["vertexLocation"] = "global",
 ): string {
   if (endpointType === "vertex-transcribe") {
     const project = vertexProjectId.trim();
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(project)) {
       throw new SpeechError("speech.error.project");
     }
-    return `https://aiplatform.googleapis.com/v1beta1/projects/${project}/locations/global/publishers/google/models/gemini-3.5-transcribe-preview:generateContent`;
+    return `https://${vertexSpeechHost(vertexLocation)}/v1beta1/projects/${project}/locations/${vertexLocation}/publishers/google/models/${geminiSpeechModel(endpointType, vertexLocation)}:generateContent`;
   }
   if (endpointType === "gemini-transcribe") {
-    return "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent";
+    return `https://generativelanguage.googleapis.com/v1beta/models/${geminiSpeechModel(endpointType)}:generateContent`;
   }
   const url = new URL(baseUrl.trim());
   if (
@@ -175,13 +182,14 @@ export function validateSpeechSettings(settings: SpeechSettings): string {
     return settings.endpointType === "openai"
       ? "wss://api.openai.com/v1/realtime?intent=transcription"
       : settings.endpointType === "vertex-transcribe"
-      ? "wss://aiplatform.googleapis.com"
+      ? `wss://${vertexSpeechHost(settings.vertexLocation)}`
       : "wss://generativelanguage.googleapis.com";
   }
   const url = transcriptionURL(
     settings.baseUrl,
     settings.endpointType,
     settings.vertexProjectId,
+    settings.vertexLocation,
   );
   if (settings.endpointType === "azure-mai-transcribe") {
     if (!settings.apiKey.trim()) {

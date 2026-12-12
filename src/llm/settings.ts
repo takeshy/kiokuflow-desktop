@@ -150,6 +150,7 @@ export interface SpeechSettings {
   provider: "browser" | "openai-compatible" | "live";
   // Filled from AI settings at use time; old speech-specific values are ignored.
   vertexProjectId?: string;
+  vertexLocation?: "global" | "us" | "eu";
   endpointType:
     | "openai"
     | "whisper-cpp"
@@ -198,6 +199,13 @@ export function isGeminiSpeech(
     endpointType === "vertex-transcribe";
 }
 
+export function geminiSpeechModel(endpoint: SpeechSettings["endpointType"], location = "global", live = false): string {
+  if (endpoint === "vertex-transcribe" && location === "global") {
+    return live ? "gemini-3.5-transcribe-live-preview" : "gemini-3.5-transcribe-preview";
+  }
+  return live ? "gemini-transcribe-live-1" : "gemini-transcribe-1";
+}
+
 export function loadSpeechSettings(
   saved?: Partial<Omit<SpeechSettings, "provider" | "endpointType">> & {
     provider?: string;
@@ -238,6 +246,9 @@ export function loadSpeechSettings(
       ? "openai-compatible"
       : "browser",
     endpointType,
+    ...(saved?.vertexLocation && {
+      vertexLocation: saved.vertexLocation === "us" || saved.vertexLocation === "eu" ? saved.vertexLocation : "global",
+    }),
     sendPhrase: typeof saved?.sendPhrase === "string"
       ? saved.sendPhrase
       : defaultSpeechSettings.sendPhrase,
@@ -248,6 +259,9 @@ export function loadSpeechSettings(
         : defaultSpeechSettings.readAloudRate,
     ),
   };
+  if (isGeminiSpeech(endpointType)) {
+    settings.model = geminiSpeechModel(endpointType, settings.vertexLocation, settings.provider === "live");
+  }
   // Cloud STT credentials must not silently move to a different API.
   return legacyGoogle
     ? {
@@ -285,9 +299,7 @@ export function selectSpeechEndpoint(
     model: azure
       ? "MAI-Transcribe-2"
       : google
-      ? endpointType === "vertex-transcribe"
-        ? "gemini-3.5-transcribe-preview"
-        : "gemini-3.5-transcribe"
+      ? geminiSpeechModel(endpointType, settings.vertexLocation)
       : endpointType === "openai" || leavingGoogle
       ? "whisper-1"
       : settings.model,

@@ -187,6 +187,7 @@ export function useLiveSpeech(options: ChatSpeechOptions) {
         apiKey: options.settings.apiKey,
         language: options.settings.language,
         vertexProjectId: options.settings.vertexProjectId,
+        vertexLocation: options.settings.vertexLocation,
       });
       if (token !== startToken.current) {
         stream.getTracks().forEach((track) => track.stop());

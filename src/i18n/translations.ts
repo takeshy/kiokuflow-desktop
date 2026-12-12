@@ -130,6 +130,7 @@ export interface TranslationStrings {
   "speech.connection": string;
   "speech.service": string;
   "speech.custom": string;
+  "speech.vertexLocation": string;
   "speech.vertexHelp": string;
   "speech.geminiHelp": string;
   "speech.azureMaiHelp": string;
@@ -669,8 +670,9 @@ const en: TranslationStrings = {
   "speech.connection": "Connection",
   "speech.service": "Service",
   "speech.custom": "Other (OpenAI-compatible API)",
+  "speech.vertexLocation": "Vertex AI location",
   "speech.vertexHelp":
-    "Sign in to Google under Vertex AI in AI settings. Uses the Transcribe preview in the global region.",
+    "Sign in to Google under Vertex AI in AI settings. Choose us or eu for Transcribe 1, or global for the 3.5 preview.",
   "speech.geminiHelp":
     "Transcribe with a Google AI Studio Gemini API key. Recordings, including retained audio, can total up to 5 minutes.",
   "speech.azureMaiHelp":
@@ -1238,8 +1240,9 @@ const ja: TranslationStrings = {
   "speech.connection": "接続先",
   "speech.service": "サービス",
   "speech.custom": "その他（OpenAI互換API）",
+  "speech.vertexLocation": "Vertex AI のロケーション",
   "speech.vertexHelp":
-    "AI設定のVertex AIでGoogleに接続してください。globalリージョンのTranscribeプレビュー版を使用します。",
+    "AI設定のVertex AIでGoogleに接続してください。us・eu では Transcribe 1、global では 3.5 プレビュー版を使用します。",
   "speech.geminiHelp":
     "Google AI StudioのGemini APIキーで文字起こしします。録音は保持分を含めて最大5分です。",
   "speech.azureMaiHelp":

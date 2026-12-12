@@ -20,6 +20,7 @@ import { encodeSpeechWav, transcribeSpeech } from "./speechTranscription";
 import {
   type ChatSettings,
   clampReadAloudRate,
+  geminiSpeechModel,
   isGeminiSpeech,
   MAX_READ_ALOUD_RATE,
   MIN_READ_ALOUD_RATE,
@@ -499,10 +500,10 @@ export function SpeechSettingsPanel(
             >
               <option value="openai">OpenAI</option>
               <option value="gemini-transcribe">
-                Gemini 3.5 Transcribe（AI Studio）
+                Gemini Transcribe（AI Studio）
               </option>
               <option value="vertex-transcribe">
-                Gemini 3.5 Transcribe（Vertex AI）
+                Gemini Transcribe（Vertex AI）
               </option>
               {settings.provider !== "live" && (
                 <option value="azure-mai-transcribe">
@@ -528,6 +529,17 @@ export function SpeechSettingsPanel(
                 : t("speech.customHelp")}
             </small>
           </label>
+          {vertex && (
+            <label className="settings-field">
+              <span>{t("speech.vertexLocation")}</span>
+              <select value={settings.vertexLocation ?? "global"}
+                onChange={(event) => patch({ vertexLocation: event.target.value as SpeechSettings["vertexLocation"] })}>
+                <option value="global">global</option>
+                <option value="us">us</option>
+                <option value="eu">eu</option>
+              </select>
+            </label>
+          )}
           {(vertex || inheritedKey) && (
             <div className="speech-model-note">
               <strong>
@@ -592,10 +604,8 @@ export function SpeechSettingsPanel(
                 <div className="speech-model-note">
                   <span>{t("speech.model")}</span>
                   <strong>
-                    {vertex
-                      ? "gemini-3.5-transcribe-preview"
-                      : google
-                      ? "gemini-3.5-transcribe"
+                    {google
+                      ? geminiSpeechModel(settings.endpointType, settings.vertexLocation, settings.provider === "live")
                       : settings.model}
                   </strong>
                 </div>
