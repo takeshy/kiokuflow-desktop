@@ -113,7 +113,7 @@ export function cliPrintMessageForRequest(message: ChatMessage): ChatMessage {
 }
 
 export function hasGoogleSearchHistory(messages: readonly ChatMessage[]): boolean {
-  return messages.some(message => message.role === "assistant" &&
+  return messages.some(message => message.role === "assistant" && !message.externalSearchProvider &&
     (message.provider === "gemini" || message.provider === "vertex") &&
     (message.webSearchUsed || !!message.webSearchSources?.length));
 }

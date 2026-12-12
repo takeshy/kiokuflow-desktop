@@ -399,3 +399,12 @@ test("oversized Live tool output returns a small error and continues the convers
   assert.match(JSON.stringify(f.sent[0]), /narrower PDF page range/);
   assert.deepEqual(f.sent[1], { type: "response.create" });
 });
+
+test("OpenAI Live offers external search without Workspace access", async () => {
+  const f = fixture();
+  await f.session.start({ ...options, externalSearch: true });
+  const request = f.request.mock.calls[0][0];
+  const form = await new Response(request.body, { headers: { "Content-Type": request.headers!["Content-Type"] } }).formData();
+  const session = JSON.parse(form.get("session") as string);
+  assert.deepEqual(session.tools.map((tool: {name:string}) => tool.name), ["web_search"]);
+});

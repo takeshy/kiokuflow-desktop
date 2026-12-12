@@ -180,18 +180,15 @@ Jev or Gemini Decisions can optionally add relevant skills, knowledge bundles an
 
 ## Live voice conversation
 
-Select **Live voice conversation** in the Chat header to open it in the sidebar, then choose Gemini or
-OpenAI, a model, and a voice. It uses the provider's API key from AI settings
-and the microphone selected in Voice input settings. You can mute the mic or
-speak during a reply to interrupt it. Ending the call appends the transcript
-to the current chat, where the usual history settings apply.
+Choose **Live voice conversation** in the Chat sidebar. Select Gemini or OpenAI independently of the text model using the keys in **Settings → AI**. Choose a voice, test the microphone and select a speaker on supported systems. The microphone selection is shared with Voice input. Gemini defaults to `gemini-4-live` in Fast mode, with LOW, MEDIUM and HIGH thinking levels available.
 
-The call can use recent chat messages as context. Read-only Workspace access and
-Gemini defaults to `gemini-4-live` in Fast mode. Choose LOW, MEDIUM or HIGH to enable thinking.
+Mute, interrupt, stop or restart without leaving the sidebar. The transcript is saved in the current chat. Gemini calls using Google Search keep their transcript and suggestions in Live only. You can choose recent chat context, Workspace file access and a RAG index separately.
 
-RAG search and Markdown note creation/appending can be enabled independently. Writing is available when Workspace tools permit edits. Gemini Extended Thinking offers LOW, MEDIUM and HIGH levels. The speaker selector appears when the WebView exposes output devices. Gemini calls also offer **Web search
-(Google)**. Search suggestions and the transcript for a search-enabled call
-are shown in the Live sidebar and are not saved to chat history.
+When Workspace tools permit writing, enable Markdown creation, appending and targeted edits. Review each change, request a revision or cancel it. You can auto-approve changes to the current note, its folder or all Workspace notes for one call. Save your drafts first.
+
+### Web search
+
+Add a **Tavily** or **Brave Search** key in **Settings → AI → Web search**. The common password protects these keys when credential encryption is enabled. Choose the service separately in Live and in Chat with a model that supports function calls. Search terms go to the selected service and may incur charges.
 
 ## Screenshots
 

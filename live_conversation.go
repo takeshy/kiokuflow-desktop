@@ -25,7 +25,7 @@ func (a *App) ReadLiveWorkspaceTool(workspace, name, arguments string) (any, err
 	return result, err
 }
 
-// WriteLiveNote handles the two non-destructive operations offered in a Live call.
+// WriteLiveNote checks the reviewed version before applying a Live change.
 // Bind the destination to the Workspace in which the user started the call.
 func (a *App) WriteLiveNote(workspace, operation, path, content string, editorContent *string) (string, error) {
 	a.fileWriteMu.Lock()
@@ -33,7 +33,7 @@ func (a *App) WriteLiveNote(workspace, operation, path, content string, editorCo
 	if workspace == "" || a.GetWorkspacePath() != workspace {
 		return "", fmt.Errorf("the active Workspace has changed")
 	}
-	if operation != "create_note" && operation != "append_to_note" {
+	if operation != "create_note" && operation != "append_to_note" && operation != "edit_note" {
 		return "", fmt.Errorf("unknown Live note operation")
 	}
 	path, err := aiWorkspacePath(path)
@@ -88,15 +88,21 @@ func (a *App) WriteLiveNote(workspace, operation, path, content string, editorCo
 		return "", err
 	}
 	if liveEncryptedNote.Match(existing) {
-		return "", fmt.Errorf("Live cannot append to an encrypted note")
+		return "", fmt.Errorf("Live cannot change an encrypted note")
+	}
+	if operation == "edit_note" && editorContent == nil {
+		return "", fmt.Errorf("Live edits require a reviewed version")
 	}
 	if editorContent != nil && *editorContent != string(existing) {
-		return "", fmt.Errorf("save the open note before appending from Live")
+		return "", fmt.Errorf("the note changed before the Live update")
 	}
 	if err := a.recordFileVersion(path, target); err != nil {
 		return "", err
 	}
-	return path, writeUserFileAtomic(target, []byte(joinFileContent(string(existing), content)))
+	if operation == "append_to_note" {
+		content = joinFileContent(string(existing), content)
+	}
+	return path, writeUserFileAtomic(target, []byte(content))
 }
 
 var liveEncryptedNote = regexp.MustCompile(`^---\r?\nencrypted:\s*true`)

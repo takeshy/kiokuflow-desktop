@@ -3,7 +3,7 @@ import {
   readLiveWorkspaceTool, writeLiveNote,
   searchRAG,
 } from "../../lib/wailsBackend";
-import { appendWithEditorCheck } from "./live-note-editors";
+import { writeWithEditorCheck } from "./live-note-editors";
 import { fileRefFromBackendPath, type FileRef } from "../../lib/fileRef";
 import { isEncryptedFile } from "../../lib/hybridEncryption";
 import {
@@ -12,11 +12,26 @@ import {
   chatRagWarnings,
 } from "../chatRagTool";
 import { resolveRAGSetting, type ChatSettings } from "../settings";
-import type { LiveToolCall } from "./live-tool-definitions";
+import { isLiveWrite, type LiveToolCall } from "./live-tool-definitions";
+
+export type LiveWriteReview = {
+  path: string;
+  before: string;
+  after: string;
+};
+
+export type Approval = "review" | "file" | "folder" | "all";
+
+export function autoApproved(mode: Approval, target: string, path: string) {
+  if (mode === "all") return true;
+  if (mode === "file") return !!target && path === target;
+  const folder = target.slice(0, target.lastIndexOf("/") + 1);
+  return mode === "folder" && !!folder && path.startsWith(folder);
+}
 
 interface WorkspaceOptions {
   workspace: string;
-  writeAccess?: boolean;
+  review?: (change: LiveWriteReview, signal: AbortSignal) => Promise<boolean | string>;
   settings: ChatSettings;
   ragName: string;
   currentFile: () => { path: string; content: string; file?: FileRef } | null;
@@ -40,7 +55,7 @@ export function createLiveWorkspaceRunner({
   workspace,
   settings,
   ragName,
-  currentFile, writeAccess,
+  currentFile, review,
 }: WorkspaceOptions) {
   return async ({ name, args }: LiveToolCall, signal: AbortSignal) => {
     await checkWorkspace(workspace, signal);
@@ -56,21 +71,45 @@ export function createLiveWorkspaceRunner({
         truncated: file.content.length > 32_000,
       };
     }
-    if (name === "create_note" || name === "append_to_note") {
-      if (!writeAccess || !["all", "noSearch"].includes(settings.fileToolMode)) throw new Error("Live writing is disabled.");
+    if (isLiveWrite(name)) {
+      if (!review || !["all", "noSearch"].includes(settings.fileToolMode)) throw new Error("Live writing is disabled.");
       const file = currentFile();
       const ref = file && (file.file ?? fileRefFromBackendPath(file.path));
       const active = ref?.scope === "workspace" ? ref.path : "";
-      const requested = args.path === undefined && name === "append_to_note" ? active : args.path;
-      if (typeof requested !== "string" || !requested.trim() || /[:\\]/.test(requested) ||
-        requested.split("/").some(part => !part || part.startsWith("."))) throw new Error("Use a relative Workspace note path.");
-      const path = /\.[^/]+$/.test(requested) ? requested.trim() : requested.trim() + ".md";
-      if (!path || typeof args.content !== "string") throw new Error("A Markdown note and content are required.");
-      const content = args.content;
-      const write = (expected: string | null) => writeLiveNote(workspace, name, path, content, expected);
-      const saved = name === "append_to_note"
-        ? await appendWithEditorCheck(workspace, path, content, active === path ? file?.content ?? null : null, write)
-        : await write(null);
+      const updating = name !== "create_note";
+      const requested = args.path === undefined && updating ? active : args.path;
+      if (typeof requested !== "string" || !requested.trim() || /[:\\\x00-\x1f]/.test(requested) ||
+        requested.split("/").some(part => !part.trim() || part !== part.trim() || part.startsWith("."))) throw new Error("Use a relative Workspace note path.");
+      const path = /\.[^/]+$/.test(requested) ? requested : requested + ".md";
+      if (!/\.md$/i.test(path) || typeof args.content !== "string" || (name !== "edit_note" && !args.content.trim())) {
+        throw new Error("A Markdown note and content are required.");
+      }
+      const original = updating ? await readLiveWorkspaceTool(workspace, "read_file", { path }) : { content: "" };
+      if (!original || typeof original !== "object" || !("content" in original) ||
+        typeof original.content !== "string" || isEncryptedFile(original.content)) throw new Error("No editable Markdown note.");
+      const before = original.content;
+      if (updating && path === active && file?.content !== before) throw new Error("Save the open note before editing.");
+      const separator = before && !before.endsWith("\n") && !args.content.startsWith("\n") ? "\n" : "";
+      let after = before + separator + args.content;
+      if (name === "edit_note") {
+        const old = args.oldText;
+        if (typeof old !== "string" || !old.trim() || !before.includes(old) || before.indexOf(old) !== before.lastIndexOf(old)) {
+          throw new Error("Provide an exact passage that occurs once in this note.");
+        }
+        const replacement = args.content;
+        after = before.replace(old, () => replacement);
+      }
+      const payload = name === "edit_note" ? after : args.content;
+      if (!payload.trim() || new TextEncoder().encode(payload).length > 128000) throw new Error("Provide nonempty text up to 128 KB.");
+      signal.throwIfAborted();
+      const decision = await review({ path, before, after }, signal);
+      if (typeof decision === "string") return { saved: false, path, additionalRequest: decision };
+      if (!decision) return { saved: false, path, cancelled: true };
+      await checkWorkspace(workspace, signal);
+      const saved = await writeWithEditorCheck(workspace, path, after, updating ? before : null, expected => {
+        signal.throwIfAborted();
+        return writeLiveNote(workspace, name, path, payload, expected);
+      });
       window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
       return { success: true, path: saved };
     }

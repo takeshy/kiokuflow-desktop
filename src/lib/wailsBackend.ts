@@ -215,6 +215,7 @@ export interface ChatMessage {
   ragQuery?: string;
   ragSources?: Array<{ path: string; pageLabel?: string; score?: number; retrievalSource?: RAGSearchResult["retrievalSource"] }>;
   webSearchUsed?: boolean;
+  externalSearchProvider?: "tavily" | "brave";
   webSearchSources?: WebSearchSource[];
   thinking?: string;
   thinkingEnabled?: boolean;

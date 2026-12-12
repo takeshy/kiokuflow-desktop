@@ -6,6 +6,7 @@ import {
   type ChatSettings,
 } from "../settings";
 import type { LiveFileAccess, LiveToolCall } from "./live-tool-definitions";
+import { searchInstructions } from "../externalSearch";
 import { RAG_SEARCH_TOOL_NAME } from "../chatRagTool";
 
 export type LiveProvider = "gemini" | "openai";
@@ -70,7 +71,8 @@ export function liveInstructions(
     access.fileAccess
       ? "Use the available read-only tools to consult Workspace files and cite their names when answering."
       : "",
-    access.writeAccess ? "Only create or append a Markdown note when the user explicitly requests it in this voice conversation. Clarify the destination if needed. Preserve dictated wording and report the saved path after success." : "",
+    access.writeAccess ? "Only create, append to or edit a Markdown note when the user explicitly requests it in this voice conversation. Clarify the destination if needed. Preserve dictated wording and report the saved path after success." : "",
+    access.externalSearch ? searchInstructions : "",
     access.ragEnabled
       ? `Use ${RAG_SEARCH_TOOL_NAME} to consult the selected RAG index when the question concerns indexed material. Cite the source file names.`
       : "",

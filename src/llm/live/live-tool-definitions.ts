@@ -1,8 +1,10 @@
 import type { ChatToolDefinition } from "../../lib/wailsBackend";
+import { webSearchTool } from "../externalSearch";
 import { ragSearchTool } from "../chatRagTool";
 
 export interface LiveFileAccess {
   writeAccess?: boolean;
+  externalSearch?: boolean;
   fileAccess: boolean;
   discovery: boolean;
   ragEnabled: boolean;
@@ -57,6 +59,18 @@ const workspaceDiscoveryTools: ChatToolDefinition[] = [
   },
 ];
 
+const editNoteTool: ChatToolDefinition = {
+  name: "edit_note",
+  description: "Replace a unique exact passage in a Markdown note. Omit path for the open note.",
+  parameters: { type: "object", properties: {
+    path: { type: "string" }, oldText: { type: "string" }, content: { type: "string", description: "Replacement text." },
+  }, required: ["oldText", "content"] },
+};
+
+export function isLiveWrite(name: string) {
+  return name === "create_note" || name === "append_to_note" || name === "edit_note";
+}
+
 export function liveToolDefinitions(
   access: LiveFileAccess,
 ): ChatToolDefinition[] {
@@ -69,6 +83,8 @@ export function liveToolDefinitions(
       parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } },
         required: name === "create_note" ? ["path", "content"] : ["content"] },
     })) : []),
+    ...(access.writeAccess ? [editNoteTool] : []),
+    ...(access.externalSearch ? [webSearchTool] : []),
     ...(access.ragEnabled ? [ragSearchTool] : []),
   ];
 }
@@ -103,7 +119,7 @@ export class LiveToolDispatcher {
         error: "Live tool limit reached. Start a new conversation.",
       });
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30_000);
+    const timer = setTimeout(() => controller.abort(), isLiveWrite(call.name) ? 300_000 : 30_000);
     const aborted = new Promise<unknown>((resolve) =>
       controller.signal.addEventListener(
         "abort",

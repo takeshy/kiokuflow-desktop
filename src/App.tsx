@@ -175,6 +175,7 @@ import {
   switchChatProvider,
 } from "./llm/settings";
 import { type ActiveSelection, formatActiveSelection } from "./llm/selection";
+import { SearchSettingsPanel } from "./llm/SearchSettingsPanel";
 import { JevSettingsPanel } from "./llm/JevSettingsPanel";
 import { RerankingSelect } from "./llm/RerankingSelect";
 import { EmbeddingModelSelect } from "./llm/EmbeddingModelSelect";
@@ -3731,6 +3732,7 @@ export default function App() {
                           <button type="button" className="settings-choice" onClick={() => setSettingsSection("encryption")}>
                             {historyEncryptionReady ? "Unlock API keys with the common password" : "Set up a common password to encrypt saved API keys"}
                           </button>
+                          <SearchSettingsPanel settings={chatSettings} onChange={setChatSettings} />
                           {chatSettings.provider !== "vertex" && (
                             <button
                               type="button"

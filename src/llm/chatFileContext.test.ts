@@ -76,6 +76,7 @@ test("Claude keeps text snapshots separate and reuses legacy attachments when a 
 });
 
 test("Antigravity recognizes Google-grounded history including saved source-only messages", () => {
+  assertEquals(hasGoogleSearchHistory([{ role: "assistant", content: "reply", provider: "gemini", webSearchUsed: true, externalSearchProvider: "brave" }]), false);
   assertEquals(hasGoogleSearchHistory([{ role: "assistant", content: "reply", provider: "vertex", webSearchUsed: true }]), true);
   assertEquals(hasGoogleSearchHistory([{ role: "assistant", content: "reply", provider: "gemini", webSearchSources: [{title: "source", url: "url"}] }]), true);
   assertEquals(hasGoogleSearchHistory([{ role: "assistant", content: "reply", provider: "openai", webSearchUsed: true }]), false);

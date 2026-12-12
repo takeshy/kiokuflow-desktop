@@ -3,7 +3,7 @@ import { historyEncryptionProfile, historySessionPassword } from "./historyEncry
 
 type SettingsDocument = Record<string, unknown>;
 type CipherMap = Record<string, string>;
-const secretNames = new Set(["apiKey", "jevApiKey", "embeddingApiKey", "vertexOAuthClientSecret", "oauthClientSecret", "localPassword", "password", "botToken"]);
+const secretNames = new Set(["apiKey", "jevApiKey", "tavilyApiKey", "braveApiKey", "embeddingApiKey", "vertexOAuthClientSecret", "oauthClientSecret", "localPassword", "password", "botToken"]);
 const sessionValues = new Map<string, string>();
 
 export function hasLockedSettingsCredentials(document: { encryptedCredentials?: CipherMap }): boolean {

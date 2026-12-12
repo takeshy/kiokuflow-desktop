@@ -37,6 +37,7 @@ import {
 } from "./settings";
 import { SpeechActivity } from "./SpeechActivity";
 import { useChatSpeech } from "./useChatSpeech";
+import { savedSearchProviders, searchInstructions, searchKey, searchProviders, searchWeb, webSearchTool } from "./externalSearch";
 import { LiveConversation } from "./live/LiveConversation";
 import {
   buildReadAloudSystemPrompt,
@@ -351,7 +352,7 @@ function usesOfficialOpenAIResponses(settings: ChatSettings): boolean {
   }
 }
 
-function supportsOnDemandRag(settings: ChatSettings): boolean {
+function supportsChatFunctions(settings: ChatSettings): boolean {
   if (settings.provider === "openai" && settings.localFramework === "opencode") return false;
   return settings.provider !== "cli" || settings.cliType === "codex";
 }
@@ -670,6 +671,9 @@ export function ChatPanel({
     settings.webSearchEnabled,
     onSettingsChange,
   ]);
+  const searchChoices = savedSearchProviders(settings);
+  const externalSearch = settings.externalSearch && supportsChatFunctions(settings) &&
+    searchKey(settings, settings.externalSearch) ? settings.externalSearch : "";
   const [forkAttachmentDraft, setForkAttachmentDraft] = useState(false);
   const [dismissedAutomaticPath, setDismissedAutomaticPath] = useState<
     string | null
@@ -1732,7 +1736,7 @@ export function ChatPanel({
     let ragSearchCount = 0;
     const legacyWebSearch = settings.selectedRagSetting === "__websearch__";
     const ragName = legacyWebSearch ? null : settings.selectedRagSetting;
-    const webSearchEnabled = supportsNativeWebSearch(settings) &&
+    const webSearchEnabled = !settings.externalSearch && supportsNativeWebSearch(settings) &&
       (settings.webSearchEnabled || legacyWebSearch);
     const ragSetting = ragName ? settings.ragSettings[ragName] : undefined;
     const hasExplicitRAGContext = attachedFiles.some((file) => file.rag);
@@ -1932,7 +1936,7 @@ export function ChatPanel({
       const collectedMcpApps: NonNullable<ChatMessage["mcpApps"]> = [];
       const dynamicRagEnabled = Boolean(
         ragName && ragSetting && workspaceBase &&
-          supportsOnDemandRag(settings),
+          supportsChatFunctions(settings),
       );
       const retrieveContext = async () => {
         if (!ragName || !ragSetting || !workspaceBase || hasExplicitRAGContext) return "";
@@ -1947,9 +1951,24 @@ export function ChatPanel({
         setRagWarning(t("chat.ragSearchFailed").replace("{error}", caught instanceof Error ? caught.message : String(caught)));
         return "";
       });
-      const unsubscribeMcp = mcpBindings.length || dynamicRagEnabled || outlineDocument
+      const searchSources = new Map<string, {title: string; url: string}>();
+      let searchCount = 0;
+      let toolStreamId = streamId;
+      const unsubscribeMcp = externalSearch || mcpBindings.length || dynamicRagEnabled || outlineDocument
         ? onChatToolRequest((request) => {
-          if (request.streamId !== streamId) return;
+          if (request.streamId !== toolStreamId) return;
+          if (externalSearch && request.name === webSearchTool.name) {
+            if (++searchCount > 5) {
+              void resolveChatTool(request.requestId, undefined, "Web search limit reached for this turn.");
+              return;
+            }
+            void searchWeb(settings, externalSearch, request.arguments.query, runController.signal)
+              .then(response => {
+                for (const { title, url } of response.results) searchSources.set(url, { title, url });
+                return resolveChatTool(request.requestId, response);
+              }, error => resolveChatTool(request.requestId, undefined, String(error)));
+            return;
+          }
           if (request.name === pdfOutlineTool.name && outlineDocument) {
             void pdfOutline(outlineDocument, request.arguments.startBookmark).then(
               result => resolveChatTool(request.requestId, result),
@@ -2078,6 +2097,7 @@ export function ChatPanel({
         skill.name.toLowerCase().includes("dashboard")
       );
       const customTools = [
+        ...(externalSearch ? [webSearchTool] : []),
         ...(outlineDocument ? [pdfOutlineTool] : []),
         ...skillWorkflowTool(skillsAtSend),
         ...(dashboardSkillActive ? [getWorkflowSpecTool] : []),
@@ -2127,6 +2147,7 @@ export function ChatPanel({
             : "",
           retrievedContext,
           dynamicRagEnabled ? ragSearchSystemPrompt() : "",
+          externalSearch ? searchInstructions : "",
           settings.speech.autoReadAloud ? buildReadAloudSystemPrompt() : "",
           ...skillsAtSend.map(skill => skill.systemPrompt?.trim()),
           localDatePrompt,
@@ -2208,6 +2229,7 @@ export function ChatPanel({
           runController.signal.throwIfAborted();
           if (iteration === 4) break;
           const followUpStreamId = sessionID();
+          toolStreamId = followUpStreamId;
           streamRef.current = { streamId: followUpStreamId, sessionId: sessionIDAtSend, messageId: assistantMessageId, separateText: !!display };
           conversation = [
             ...conversation,
@@ -2231,6 +2253,7 @@ export function ChatPanel({
         };
       }
       if (runController.signal.aborted) return;
+      if (searchSources.size) result = { ...result, webSearchSources: [...searchSources.values()] };
       flushStreamRef.current();
       streamRef.current = null;
       const content = result.content ||
@@ -2258,6 +2281,7 @@ export function ChatPanel({
               : undefined,
             ragSources: ragSources.length ? ragSources : undefined,
             webSearchUsed: Boolean(result.webSearchSources?.length),
+            externalSearchProvider: searchSources.size && externalSearch ? externalSearch : undefined,
             webSearchSources: result.webSearchSources?.length
               ? result.webSearchSources
               : message.webSearchSources,
@@ -2449,19 +2473,26 @@ export function ChatPanel({
         <LiveConversation
           settings={settings}
           workspace={workspaceBase}
-          messages={messages}
+          messages={priorMessages}
           currentFile={activeFile}
-          onClose={(transcript) => {
+          onClose={() => {
             setLiveTarget(null);
             requestAnimationFrame(() => composerRef.current?.focus());
+          }}
+          onMicrophone={microphoneId => onSettingsChange({ ...settings, speech: { ...settings.speech, microphoneId } })}
+          onSave={(prefix, transcript) => {
             if (!transcript.length) return;
             const firstUtterance = transcript.find((message) => message.role === "user");
-            updateSession(liveTarget.sessionID, (session) => ({
-              ...session,
-              title: !session.messages.length && firstUtterance ? titleFrom(firstUtterance.content) : session.title,
-              messages: [...session.messages, ...transcript],
-              updatedAt: Date.now(),
-            }));
+            updateSession(liveTarget.sessionID, (session) => {
+              // Each autosave replaces only this call, including any partial first utterance.
+              const previous = session.messages.filter(item => !item.id?.startsWith(prefix));
+              return {
+                ...session,
+                title: !previous.length && firstUtterance ? titleFrom(firstUtterance.content) : session.title,
+                messages: [...previous, ...transcript],
+                updatedAt: Date.now(),
+              };
+            });
           }}
         />
     );
@@ -2644,7 +2675,8 @@ export function ChatPanel({
               ? (
                 <div className="chat-response-sources chat-web-sources">
                   <span className="chat-grounding-badge">
-                    <Search size={11} />Used web search
+                    <Search size={11} />{message.externalSearchProvider
+                      ? searchProviders[message.externalSearchProvider] : t("search.title")}
                   </span>
                   {message.webSearchSources?.map((source) => (
                     <a
@@ -3442,7 +3474,21 @@ export function ChatPanel({
             )}
           </div>
           <span>
-            <label
+            {searchChoices.length ? <select className="chat-search-picker" aria-label={t("search.title")}
+              disabled={loading}
+              value={settings.externalSearch && supportsChatFunctions(settings) ? settings.externalSearch
+                : settings.webSearchEnabled && supportsNativeWebSearch(settings) ? "native" : ""}
+              onChange={event => {
+                const value = event.target.value;
+                onSettingsChange({ ...settings, webSearchEnabled: value === "native",
+                  externalSearch: value === "tavily" || value === "brave" ? value : "" });
+              }}>
+              <option value="">{t("search.off")}</option>
+              {supportsNativeWebSearch(settings) && <option value="native">{settings.provider === "gemini" || settings.provider === "vertex" ? "Google Search" : t("search.native")}</option>}
+              {searchChoices.map(id => <option key={id} value={id} disabled={!supportsChatFunctions(settings) || !searchKey(settings, id)}>
+                {searchProviders[id]}{!searchKey(settings, id) ? " · " + t("search.locked") : ""}
+              </option>)}
+            </select> : <label
               className="chat-web-search-toggle"
               title={supportsNativeWebSearch(settings)
                 ? "Use provider-native Web Search"
@@ -3455,11 +3501,11 @@ export function ChatPanel({
                 disabled={loading || !supportsNativeWebSearch(settings)}
                 onChange={(event) => onSettingsChange({
                   ...settings,
-                  webSearchEnabled: event.target.checked,
+                  webSearchEnabled: event.target.checked, externalSearch: "",
                 })}
               />
               Web
-            </label>
+            </label>}
           </span>
           <div className="chat-speech-wrap">
             {voiceMode && (

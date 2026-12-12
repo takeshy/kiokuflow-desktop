@@ -732,3 +732,12 @@ test("Gemini tool cancellation aborts an in-flight read and never sends a stale 
   assert.equal(signal?.aborted, true);
   assert.equal(f.sockets[0].sent.length, before);
 });
+
+test("Gemini external search is a function with no native Google Search", async () => {
+  const f = fixture(undefined, undefined, { externalSearch: true, fileAccess: false, ragEnabled: true });
+  await f.connect();
+  const setup = JSON.parse(f.sockets[0].sent[0]).setup;
+  assert.deepEqual(setup.tools[0].functionDeclarations.map((tool: {name:string}) => tool.name), ["web_search", "rag_search"]);
+  assert.equal(setup.tools.length, 1);
+  assert.deepEqual(JSON.parse(f.request.mock.calls[0][0].body!).bidiGenerateContentSetup, setup);
+});

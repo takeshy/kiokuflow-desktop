@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { defaultChatSettings, defaultRAGSetting } from "../settings";
-import { createLiveWorkspaceRunner } from "./live-workspace";
+import { autoApproved, createLiveWorkspaceRunner } from "./live-workspace";
 import { liveToolDefinitions } from "./live-tool-definitions";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -59,6 +59,7 @@ test("Live checks all open editors before calling the native append and releases
   const WriteLiveNote = vi.fn().mockRejectedValue(new Error("disk changed"));
   const app = {
     GetWorkspaceState: async () => ({ activeWorkspaceId: "test", workspaces: [{ id: "test", path: "/test" }] }),
+    ReadLiveWorkspaceTool: async () => ({ content: "other editor" }),
     WriteLiveNote,
   };
   vi.stubGlobal("window", Object.assign(events, { go: { main: { App: app } } }));
@@ -73,7 +74,7 @@ test("Live checks all open editors before calling the native append and releases
   });
   const run = createLiveWorkspaceRunner({
     workspace: "/test", ragName: "", settings: { ...defaultChatSettings, fileToolMode: "all" },
-    writeAccess: true, currentFile: () => null,
+    review: async () => true, currentFile: () => null,
   });
   const append = () => run({id: "call", name: "append_to_note", args: {path: "other.md", content:"extra"}}, new AbortController().signal);
   await expect(append()).rejects.toThrow(/save/i);
@@ -84,5 +85,44 @@ test("Live checks all open editors before calling the native append and releases
   expect(release.mock.calls).toEqual([[undefined], [undefined]]);
   WriteLiveNote.mockResolvedValue("other.md");
   await expect(append()).resolves.toEqual({success: true, path: "other.md"});
-  expect(release).toHaveBeenLastCalledWith("extra");
+  expect(release).toHaveBeenLastCalledWith("other editor\nextra");
+});
+
+test("Live edits require a unique match, review and an unchanged Workspace", async () => {
+  const WriteLiveNote = vi.fn().mockResolvedValue("doc.md");
+  let path = "/test";
+  const app = {
+    GetWorkspaceState: async () => ({ activeWorkspaceId: "test", workspaces: [{ id: "test", path }] }),
+    ReadLiveWorkspaceTool: async () => ({ content: "one and one" }),
+    WriteLiveNote,
+  };
+  vi.stubGlobal("window", Object.assign(new EventTarget(), {go:{main:{App:app}}}));
+  const review = vi.fn<() => Promise<boolean | string>>().mockResolvedValueOnce(false).mockResolvedValueOnce("shorter").mockResolvedValueOnce(true)
+    .mockImplementationOnce(async () => { path = "/changed"; return true; });
+  const run = createLiveWorkspaceRunner({
+    workspace: "/test", ragName: "", settings: {...defaultChatSettings, fileToolMode:"all"},
+    currentFile: () => ({ path: "doc.md", content:"one and one" }), review,
+  });
+  const edit = (oldText: string, file = "doc.md") => run({id:"edit", name:"edit_note", args:{path:file, oldText, content:"$&"}}, new AbortController().signal);
+  await expect(edit("one")).rejects.toThrow(/once/);
+  await expect(edit("and", "notes/../doc.md")).rejects.toThrow(/relative/);
+  expect(review).not.toHaveBeenCalled();
+  await expect(edit("and")).resolves.toMatchObject({cancelled:true});
+  await expect(edit("and")).resolves.toMatchObject({additionalRequest:"shorter"});
+  expect(WriteLiveNote).not.toHaveBeenCalled();
+  await expect(edit("and")).resolves.toMatchObject({success:true});
+  expect(WriteLiveNote).toHaveBeenCalledWith("/test","edit_note","doc.md","one $& one","one and one");
+  await expect(edit("and")).rejects.toThrow(/Workspace has changed/);
+  expect(WriteLiveNote).toHaveBeenCalledTimes(1);
+});
+
+test("Live approvals respect exact note and folder boundaries", () => {
+  const target = "notes/a.md";
+  expect(autoApproved("review", target, target)).toBe(false);
+  expect(autoApproved("file", target, target)).toBe(true);
+  expect(autoApproved("file", target, "notes/b.md")).toBe(false);
+  expect(autoApproved("folder", target, "notes/sub/b.md")).toBe(true);
+  expect(autoApproved("folder", target, "notes2/b.md")).toBe(false);
+  expect(autoApproved("folder", "root.md", "notes/b.md")).toBe(false);
+  expect(autoApproved("all", "", "notes/b.md")).toBe(true);
 });

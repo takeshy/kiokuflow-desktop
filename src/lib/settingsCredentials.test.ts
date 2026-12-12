@@ -14,14 +14,14 @@ test("API credentials migrate to the common public key, survive locked saves and
   try {
     const first = { ...newModelProfile(), id: "first", apiKey: "first-secret", model: "gpt-6.1-sol", enabledModels: ["gpt-6.1-sol"] };
     const second = { ...newModelProfile("gemini"), id: "second", apiKey: "second-secret" };
-    const settings = selectModelProfile({ ...defaultChatSettings, modelProfiles: [first, second], jevApiKey: "jev-secret", speech: { ...defaultChatSettings.speech, apiKey: "speech-secret" } }, first.id);
+    const settings = selectModelProfile({ ...defaultChatSettings, modelProfiles: [first, second], jevApiKey: "jev-secret", tavilyApiKey: "tv-secret", braveApiKey: "br-secret", speech: { ...defaultChatSettings.speech, apiKey: "speech-secret" } }, first.id);
     await saveChatSettings(settings);
     expect(hasLockedSettingsCredentials(loadChatSettings())).toBe(false);
     values.set("llm-hub:chat-settings", JSON.stringify(settings));
     await configureOrUnlockHistoryEncryption("common-password");
     await saveChatSettings(settings);
     const stored = values.get(CHAT_SETTINGS_KEY)!;
-    for (const secret of ["first-secret", "second-secret", "jev-secret", "speech-secret", "common-password"]) expect(stored).not.toContain(secret);
+    for (const secret of ["first-secret", "second-secret", "jev-secret", "speech-secret", "tv-secret", "br-secret", "common-password"]) expect(stored).not.toContain(secret);
     expect(values.has("llm-hub:chat-settings")).toBe(false);
     expect(loadChatSettings().apiKey).toBe("first-secret");
 
@@ -41,6 +41,8 @@ test("API credentials migrate to the common public key, survive locked saves and
     expect(hasLockedSettingsCredentials(unlocked)).toBe(false);
     expect(unlocked.apiKey).toBe("first-secret");
     expect(unlocked.jevApiKey).toBe("jev-secret");
+    expect(unlocked.tavilyApiKey).toBe("tv-secret");
+    expect(unlocked.braveApiKey).toBe("br-secret");
     expect(unlocked.speech.apiKey).toBe("speech-secret");
     expect(unlocked.systemPrompt).toBe("updated while locked");
 

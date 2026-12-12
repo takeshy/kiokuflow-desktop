@@ -81,3 +81,25 @@ func TestLiveWriteCreatesOrAppendsVisibleMarkdownInSameWorkspace(t *testing.T) {
 		t.Fatalf("content=%q err=%v", content, err)
 	}
 }
+
+func TestLiveEditRequiresUnchangedReviewedNote(t *testing.T) {
+	workspace := canonicalTestPath(t, t.TempDir())
+	app := NewApp()
+	app.workspaceState = testWorkspaceState(t, workspace)
+	before, stale := "first\nsecond", "old"
+	path, err := app.WriteLiveNote(workspace, "create_note", "item.md", before, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []*string{nil, &stale} {
+		if _, err := app.WriteLiveNote(workspace, "edit_note", path, "unexpected", expected); err == nil {
+			t.Fatal("accepted an edit without a matching reviewed version")
+		}
+	}
+	if _, err := app.WriteLiveNote(workspace, "edit_note", path, "first\nupdated", &before); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(filepath.Join(workspace, path)); err != nil || string(content) != "first\nupdated" {
+		t.Fatalf("edit: %q %v", content, err)
+	}
+}

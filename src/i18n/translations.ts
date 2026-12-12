@@ -51,6 +51,29 @@ export interface TranslationStrings {
   "speech.error.auth": string;
   "speech.error.server": string;
 
+  "search.title": string;
+  "search.notice": string;
+  "search.saved": string;
+  "search.locked": string;
+  "search.save": string;
+  "search.remove": string;
+  "search.off": string;
+  "search.native": string;
+  "live.audio": string;
+  "live.tools": string;
+  "live.review": string;
+  "live.approval": string;
+  "live.ask": string;
+  "live.file": string;
+  "live.folder": string;
+  "live.all": string;
+  "live.apply": string;
+  "live.cancel": string;
+  "live.revise": string;
+  "live.configure": string;
+  "live.restart": string;
+  "live.stop": string;
+  "live.busy": string;
   "live.title": string;
   "live.close": string;
   "live.provider": string;
@@ -587,6 +610,29 @@ const en: TranslationStrings = {
   "speech.error.server":
     "Check the base URL, model, and supported server formats.",
 
+  "search.title": "Web search",
+  "search.notice": "Select a service separately in Chat or Live. Queries are sent to that service and charges may apply.",
+  "search.saved": "Saved",
+  "search.locked": "Locked",
+  "search.save": "Save",
+  "search.remove": "Remove",
+  "search.off": "Web off",
+  "search.native": "Built-in search",
+  "live.audio": "Voice and devices",
+  "live.tools": "Context and tools",
+  "live.review": "Review changes",
+  "live.approval": "Approval for this call",
+  "live.ask": "Review each change",
+  "live.file": "Auto-approve this note",
+  "live.folder": "Auto-approve in this folder",
+  "live.all": "Auto-approve all Workspace notes",
+  "live.apply": "Apply",
+  "live.cancel": "Cancel",
+  "live.revise": "Request revision",
+  "live.configure": "Settings",
+  "live.restart": "Restart",
+  "live.stop": "Stop",
+  "live.busy": "Review the current change first.",
   "live.title": "Live voice conversation",
   "live.close": "Close",
   "live.provider": "Provider",
@@ -605,7 +651,7 @@ const en: TranslationStrings = {
   "live.fast": "Fast",
   "live.speaker": "Speaker",
   "live.defaultSpeaker": "System default",
-  "live.writeAccess": "Allow creating and appending Workspace notes",
+  "live.writeAccess": "Allow creating and editing Markdown notes",
   "live.ready": "Ready to start",
   "live.connecting": "Connecting…",
   "live.connected": "Conversation in progress",
@@ -1159,6 +1205,29 @@ const ja: TranslationStrings = {
   "speech.error.server":
     "Base URL・Model・サーバーの対応形式を確認してください。",
 
+  "search.title": "ウェブ検索",
+  "search.notice": "チャットとLiveで検索先を個別に選べます。検索語は選択先に送信され、利用料がかかる場合があります。",
+  "search.saved": "保存済み",
+  "search.locked": "ロック中",
+  "search.save": "保存",
+  "search.remove": "削除",
+  "search.off": "Web オフ",
+  "search.native": "標準の検索",
+  "live.audio": "音声とデバイス",
+  "live.tools": "会話の背景とツール",
+  "live.review": "変更を確認",
+  "live.approval": "この通話中の承認",
+  "live.ask": "毎回差分を確認",
+  "live.file": "このノートのみ自動承認",
+  "live.folder": "このフォルダ以下を自動承認",
+  "live.all": "Workspace 内の全ノートを自動承認",
+  "live.apply": "適用",
+  "live.cancel": "キャンセル",
+  "live.revise": "修正を依頼",
+  "live.configure": "設定",
+  "live.restart": "再開",
+  "live.stop": "停止",
+  "live.busy": "現在の変更を先に確認してください。",
   "live.title": "ライブ音声会話",
   "live.close": "閉じる",
   "live.provider": "プロバイダー",
@@ -1177,7 +1246,7 @@ const ja: TranslationStrings = {
   "live.fast": "高速",
   "live.speaker": "スピーカー",
   "live.defaultSpeaker": "システムの既定",
-  "live.writeAccess": "ワークスペースのノートの作成と追記を許可",
+  "live.writeAccess": "Markdown ノートの作成・追記・編集を許可",
   "live.ready": "開始できます",
   "live.connecting": "接続中…",
   "live.connected": "会話中",

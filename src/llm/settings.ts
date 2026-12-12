@@ -354,6 +354,9 @@ export interface ChatSettings {
   slashCommands: SlashCommand[];
   mcpServers: MCPServerConfig[];
   webSearchEnabled: boolean;
+  externalSearch: "tavily" | "brave" | "";
+  tavilyApiKey: string;
+  braveApiKey: string;
   selectedRagSetting: string | null;
   ragSettings: Record<string, RAGSetting>;
   jevRagFilterEnabled: boolean;
@@ -521,6 +524,9 @@ export const defaultChatSettings: ChatSettings = {
   }],
   mcpServers: [],
   webSearchEnabled: false,
+  externalSearch: "",
+  tavilyApiKey: "",
+  braveApiKey: "",
   selectedRagSetting: null,
   ragSettings: {},
   jevRagFilterEnabled: false,
@@ -1080,6 +1086,9 @@ export function loadChatSettings(
         : [],
       fileToolMode: parsed.fileToolMode ??
         (parsed.enableFileTools === false ? "none" : "all"),
+      externalSearch: parsed.externalSearch === "tavily" || parsed.externalSearch === "brave" ? parsed.externalSearch : "",
+      tavilyApiKey: typeof parsed.tavilyApiKey === "string" ? parsed.tavilyApiKey : "",
+      braveApiKey: typeof parsed.braveApiKey === "string" ? parsed.braveApiKey : "",
       webSearchEnabled: parsed.webSearchEnabled === true ||
         parsed.selectedRagSetting === "__websearch__",
       selectedRagSetting: parsed.selectedRagSetting === "__websearch__"

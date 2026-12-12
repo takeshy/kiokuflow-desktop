@@ -1823,15 +1823,14 @@ export function DashboardView({
         }
         check.expected = content;
         if (element) element.inert = true;
-        check.release.push(appended => {
+        check.release.push(updatedContent => {
           try {
-            if (appended === undefined || !mountedRef.current) return;
-            const separator = content && !content.endsWith("\n") && !appended.startsWith("\n") ? "\n" : "";
+            if (updatedContent === undefined || !mountedRef.current) return;
             flushSync(() => onChange(current => ({
               ...current,
               widgets: current.widgets.map(item => item.id === widget.id &&
                 fileReadPathFromConfig(item.config) === fileReadPathFromConfig(widget.config) && item.config.content === content
-                ? { ...item, config: { ...item.config, content: content + separator + appended, contentRevision: Date.now() } }
+                ? { ...item, config: { ...item.config, content: updatedContent, contentRevision: Date.now() } }
                 : item),
             })));
           } finally {
