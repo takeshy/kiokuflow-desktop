@@ -38,6 +38,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { flushSync } from "react-dom";
+import { remapTreePath, type TreeRename } from "../lib/wikiTree";
 import type { LiveNoteEditorCheck } from "../llm/live/live-note-editors";
 import { useI18n } from "../i18n/context";
 import { epubToHtml, isEpubFileName } from "../lib/epub";
@@ -1796,6 +1797,40 @@ export function DashboardView({
 
   useEffect(() => {
     if (!hasWailsBackend()) return;
+    const prepareRename = (event: Event) => {
+      const { from, to, release } = (event as CustomEvent<TreeRename>).detail;
+      const affected = (file: FileRef) => file.scope === from.scope &&
+        remapTreePath(file.path, from.path, to.path) !== file.path;
+      const writes = [...pendingFileWritesRef.current.values(), ...Array.from(inFlightFileWritesRef.current.values(), w => w.write)];
+      if (writes.some(write => affected(write.file))) {
+        event.preventDefault();
+        return;
+      }
+      for (const widget of latestWidgetsRef.current) {
+        const file = widget.config.file;
+        if (!isFileWidgetType(widget.type) || !isFileRef(file) || !affected(file)) continue;
+        const element = document.querySelector<HTMLElement>(`[data-widget-id="${CSS.escape(widget.id)}"]`);
+        const editor = element?.querySelector(".wysiwyg-host");
+        if (element?.inert || (editor && !editor.dispatchEvent(new Event("llm-hub:check-editor-draft", { cancelable: true })))) {
+          event.preventDefault();
+          return;
+        }
+        if (element) element.inert = true;
+        release.push(moved => {
+          if (element) element.inert = false;
+          if (!moved || !mountedRef.current) return;
+          const path = remapTreePath(file.path, from.path, to.path);
+          flushSync(() => onChange(current => ({
+            ...current,
+            widgets: current.widgets.map(item => item.id === widget.id &&
+              fileReadPathFromConfig(item.config) === fileRefBackendPath(file)
+              ? { ...item, config: { ...item.config, file: { ...file, path }, fileName: path.split("/").pop() } }
+              : item),
+          })));
+        });
+      }
+    };
+    window.addEventListener("kiokuflow:tree-rename", prepareRename);
     const checkLiveNote = (event: Event) => {
       const check = (event as CustomEvent<LiveNoteEditorCheck>).detail;
       const absolute = (base: string, path: string) => base.replace(/[\\/]$/, "") + "/" + path;
@@ -1896,6 +1931,7 @@ export function DashboardView({
     window.addEventListener("llm-hub:file-write-barrier", cancelPendingFileWrite);
     window.addEventListener("llm-hub:file-content-changed", reloadChangedFile);
     return () => {
+      window.removeEventListener("kiokuflow:tree-rename", prepareRename);
       window.removeEventListener("llm-hub:check-live-note", checkLiveNote);
       window.removeEventListener(
         "llm-hub:file-write-barrier",

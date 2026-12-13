@@ -1,3 +1,5 @@
+import { WikiMarkdown } from "../components/WikiMarkdown";
+import { wikiCandidates } from "../lib/wikiTree";
 import { subscribeWorkspaceFileChanges } from "./workspaceFileEvents";
 import { BlueskyDialog } from "../social/BlueskyDialog";
 import { useI18n } from "../i18n/context";
@@ -57,9 +59,6 @@ import {
   isLocalDocumentHref,
   localHrefToPathCandidates,
   pathDirName,
-  transformWikiLinks,
-  wikiEmbedPathCandidates,
-  wikiTargetToPath,
 } from "../lib/wikiLinks";
 import { encryptWorkspaceFile } from "../lib/fileEncryption";
 import { generateHeadlessText } from "../llm/headlessChat";
@@ -529,66 +528,7 @@ function TimelinePostMarkdown({
     sourcePath: string,
   ) => void;
 }) {
-  const baseDirPath = pathDirName(sourcePath);
-  const [noteEmbeds, setNoteEmbeds] = useState<
-    Record<string, { path: string; content: string } | null>
-  >({});
   const [imagePreview, setImagePreview] = useState("");
-  const noteTargets = useMemo(
-    () =>
-      [...body.matchAll(
-        /!\[\[([^\]\n]+?\.(?:md|markdown)(?:[|#][^\]\n]*)?)\]\]/gi,
-      )]
-        .map((match) => match[1]),
-    [body],
-  );
-  const resolveImageAt = useCallback(async (src: string, basePath: string) => {
-    if (!src || /^(?:data:|blob:|https?:|\/\/)/i.test(src)) return src;
-    for (const path of wikiEmbedPathCandidates(basePath, src)) {
-      try {
-        const file = await readWorkspaceFile(path);
-        if (file?.content.startsWith("data:")) return file.content;
-      } catch {
-        // Try workspace-root and source-relative candidates in order.
-      }
-    }
-    return src;
-  }, []);
-  const resolveImageSrc = useCallback(
-    (src: string) => resolveImageAt(src, baseDirPath),
-    [baseDirPath, resolveImageAt],
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    setNoteEmbeds({});
-    void (async () => {
-      for (const target of noteTargets) {
-        let resolved: { path: string; content: string } | null = null;
-        for (const path of wikiEmbedPathCandidates(baseDirPath, target)) {
-          try {
-            const file = await readWorkspaceFile(path);
-            if (file && !file.content.startsWith("data:")) {
-              resolved = {
-                path,
-                content: parseFrontmatter(file.content).body,
-              };
-              break;
-            }
-          } catch {
-            // Try the Workspace-root and source-relative candidates.
-          }
-        }
-        if (!cancelled) {
-          setNoteEmbeds((current) => ({ ...current, [target]: resolved }));
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [baseDirPath, noteTargets]);
-
   useEffect(() => {
     if (!imagePreview) return;
     const close = (event: KeyboardEvent) => {
@@ -598,57 +538,10 @@ function TimelinePostMarkdown({
     return () => document.removeEventListener("keydown", close);
   }, [imagePreview]);
 
-  const parts = body.split(
-    /(!\[\[[^\]\n]+?\.(?:md|markdown)(?:[|#][^\]\n]*)?\]\])/gi,
-  );
-
   return (
     <>
-      {parts.map((part, index) => {
-        const noteMatch = part.match(/^!\[\[([^\]\n]+)\]\]$/);
-        if (!noteMatch) {
-          return part
-            ? (
-              <MarkdownPreview
-                key={index}
-                content={transformWikiLinks(part)}
-                isDark={isDark}
-                onLinkClick={(href, event) =>
-                  onLinkClick(href, event, sourcePath)}
-                resolveImageSrc={resolveImageSrc}
-                onImageClick={setImagePreview}
-              />
-            )
-            : null;
-        }
-        const embedded = noteEmbeds[noteMatch[1]];
-        return (
-          <div className="timeline-note-embed" key={index}>
-            {embedded === undefined
-              ? <span>…</span>
-              : embedded === null
-              ? (
-                <MarkdownPreview
-                  content={transformWikiLinks(`[[${noteMatch[1]}]]`)}
-                  isDark={isDark}
-                  onLinkClick={(href, event) =>
-                    onLinkClick(href, event, sourcePath)}
-                />
-              )
-              : (
-                <MarkdownPreview
-                  content={transformWikiLinks(embedded.content)}
-                  isDark={isDark}
-                  onLinkClick={(href, event) =>
-                    onLinkClick(href, event, embedded.path)}
-                  resolveImageSrc={(src) =>
-                    resolveImageAt(src, pathDirName(embedded.path))}
-                  onImageClick={setImagePreview}
-                />
-              )}
-          </div>
-        );
-      })}
+      <WikiMarkdown body={body} path={sourcePath} scope="workspace" isDark={isDark}
+        onLinkClick={onLinkClick} onImageClick={setImagePreview} />
       {imagePreview && createPortal(
         <div
           className="timeline-image-lightbox"
@@ -763,10 +656,13 @@ export function TimelineDashboardWidget(
   }, [readAllEntries]);
   useEffect(() => {
     const requestState = loadId;
+    const reloadWiki = () => void load();
+    window.addEventListener("kiokuflow:wiki-changed", reloadWiki);
     const unsubscribe = subscribeWorkspaceFileChanges(window, () => void load());
     void load();
     return () => {
       unsubscribe();
+      window.removeEventListener("kiokuflow:wiki-changed", reloadWiki);
       requestState.current++;
     };
   }, [load]);
@@ -1000,10 +896,10 @@ export function TimelineDashboardWidget(
       if (!isLocalDocumentHref(href)) return;
       event.preventDefault();
       event.stopPropagation();
-      const paths = href.startsWith("#wiki:")
-        ? wikiEmbedPathCandidates(pathDirName(sourcePath), href)
-        : localHrefToPathCandidates(pathDirName(sourcePath) || folder, href);
       void (async () => {
+        const paths = href.startsWith("#wiki:")
+          ? await wikiCandidates("workspace", pathDirName(sourcePath), href)
+          : localHrefToPathCandidates(pathDirName(sourcePath) || folder, href);
         let resolved = paths[0] ?? "";
         for (const path of paths) {
           try {

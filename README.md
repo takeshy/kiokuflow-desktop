@@ -88,6 +88,8 @@ Agent Skills, OKF bundles, and Plugins.
   report, or a Plugin to back up and synchronize files with services such as
   Google Drive.
 
+**Wiki links** — Type `[[` in raw Markdown to find a file. Drag files from the same tree into the editor to embed them. Use `[[Projects/Plan]]` to distinguish namesakes. Renaming or moving a file or folder within Workspace or Files updates unambiguous links in Markdown notes and saves their previous versions in local history. Preview and Timeline support nested notes up to three levels, headings, blocks, Canvas and PDF pages such as `![[report.pdf#page=3]]`.
+
 ## A workspace that grows with plugins
 
 kiokuflow-desktop is not limited to built-in document and AI tools. Install

@@ -75,6 +75,8 @@ Jev または Gemini Decisions を有効にすると、手動選択を維持し�
   ServerでGit履歴から日報を作り、PluginでGoogle
   Driveなどへfileを同期・backupできます。
 
+**Wikiリンク** — Markdownのソース編集で `[[` を入力するとファイルを検索できます。同じツリーからファイルをドラッグすると埋め込みになります。同名のノートは `[[Projects/Plan]]` のようにパスで区別できます。Workspace内またはFiles内でファイルやフォルダを移動・改名すると、参照先を特定できるMarkdownのリンクを更新し、更新前の内容をローカル履歴に保存します。プレビューとTimelineでは、3階層までのノート、見出し、ブロック、Canvas、`![[report.pdf#page=3]]` のようなPDFページを表示できます。
+
 ## PluginでWorkspaceを育てる
 
 kiokuflow-desktopは、内蔵のドキュメント機能やAI機能だけに限定されません。**Settings

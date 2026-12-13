@@ -1,10 +1,10 @@
 {
 	"fixed": {
-		"file_version": "1.13.9"
+		"file_version": "1.13.10"
 	},
 	"info": {
 		"0000": {
-			"ProductVersion": "1.13.9",
+			"ProductVersion": "1.13.10",
 			"CompanyName": "takeshy",
 			"FileDescription": "Local-first AI workspace",
 			"LegalCopyright": "Copyright takeshy",

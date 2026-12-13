@@ -1,22 +1,20 @@
+import { codeRanges } from "./wikiCode";
 import { isWindowsPath } from "./memoPath";
 
 export const IMAGE_EXT_RE = /\.(avif|bmp|gif|jpe?g|png|svg|webp)$/i;
 
 export function transformWikiLinks(body: string): string {
-  return body
-    .replace(
-      /!\[\[([^\]\n]+)\]\]/g,
-      (_match, target: string) =>
-        `![${target}](#wikiembed:${encodeURIComponent(target)})`,
-    )
-    .replace(
-      /(^|[^!])\[\[([^\]\n]+)\]\]/g,
-      (_match, lead: string, target: string) => {
-        const label = target.split("|")[1]?.trim() ||
-          target.split("|")[0].trim();
-        return `${lead}[${label}](#wiki:${encodeURIComponent(target)})`;
-      },
-    );
+  if (!body.includes("[[")) return body;
+  const ranges = codeRanges(body);
+  let cursor = 0;
+  return body.replace(/(!?)\[\[([^\]\r\n]+)\]\]/g, (match, embed: string, target: string, at: number) => {
+    while (cursor < ranges.length && ranges[cursor][1] <= at) cursor++;
+    if (body[at - 1] === "\\" || (cursor < ranges.length && ranges[cursor][0] < at + match.length)) return match;
+    const encoded = encodeURIComponent(target).replace(/\(/g, "%28").replace(/\)/g, "%29");
+    if (embed) return `![${target}](#wikiembed:${encoded})`;
+    const label = target.split("|")[1]?.trim() || target.split("|")[0].trim();
+    return `[${label}](#wiki:${encoded})`;
+  });
 }
 
 export function wikiTargetToPath(baseDirPath: string, target: string): string {
@@ -131,4 +129,57 @@ export function pathDirName(path: string): string {
     path.lastIndexOf("\\"),
   );
   return separatorIndex === -1 ? "" : path.slice(0, separatorIndex);
+}
+
+export interface WikiFile { id: string; name: string; path: string }
+
+function wikiKey(value: string): string {
+  return value.trim().replace(/\.md$/i, "").toLowerCase();
+}
+
+// Keep duplicate names distinguishable from missing notes. In particular, an
+// ambiguous Timeline link must never trigger "create missing note".
+type WikiIndex = Map<string, WikiFile | null>;
+const indexes = new WeakMap<WikiFile[], WikiIndex>();
+
+function wikiIndex(files: WikiFile[]): WikiIndex {
+  const cached = indexes.get(files);
+  if (cached) return cached;
+  const index: WikiIndex = new Map();
+  for (const file of files) {
+    const path = wikiKey(file.path || file.name);
+    const name = wikiKey(file.name);
+    for (const key of [name, path.includes("/") ? path : "./" + path]) {
+      index.set(key, index.has(key) ? null : file);
+    }
+  }
+  indexes.set(files, index);
+  return index;
+}
+
+export function resolveWikiTarget(files: WikiFile[], target: string): WikiFile | null | undefined {
+  const key = wikiKey(target.split("#")[0]);
+  return key ? wikiIndex(files).get(key) : undefined;
+}
+
+export function wikiTargetForFile(files: WikiFile[], file: WikiFile, keepExtension = false): string {
+  let target = file.name;
+  if (resolveWikiTarget(files, file.name)?.id !== file.id) {
+    target = file.path.includes("/") ? file.path : "./" + file.name;
+  }
+  return keepExtension ? target : target.replace(/\.md$/i, "");
+}
+
+export function wikiEmbeds(files: WikiFile[], paths: string[]): string {
+  const byId = new Map(files.map(file => [file.id, file]));
+  return paths.flatMap(path => {
+    const file = byId.get(path);
+    if (!file || /[[\]#|\r\n]/.test(path)) return [];
+    const target = wikiTargetForFile(files, file);
+    return resolveWikiTarget(files, target)?.id === file.id ? [`![[${target}]]`] : [];
+  }).join("\n");
+}
+
+export function wikiSpec(src: string) {
+  return safeDecodeURIComponent(src.replace(/^#wiki(?:embed)?:/, ""));
 }

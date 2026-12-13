@@ -31,13 +31,24 @@ export function WysiwygEditor({
   onChange,
   onImageChange,
   workspaceSourcePath,
+  renderInternalEmbed,
+  renderInternalLinkPreview,
+  onInternalLinkClick,
 }: {
   value: string;
   onChange: (value: string) => void;
   onImageChange?: (file: File) => Promise<string>;
   workspaceSourcePath?: string;
+  renderInternalEmbed?: (spec: string) => React.ReactElement;
+  renderInternalLinkPreview?: (target: string) => React.ReactElement;
+  onInternalLinkClick?: (target: string) => void;
 }) {
-  const editor = useEditor({ enableInternalLinks: !!workspaceSourcePath });
+  const editor = useEditor({
+    enableInternalLinks: !!workspaceSourcePath || !!renderInternalEmbed,
+    renderInternalEmbed,
+    renderInternalLinkPreview,
+    onInternalLinkClick,
+  });
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const root = host.current;

@@ -373,6 +373,10 @@ export interface TranslationStrings {
   "widget.widen": string;
   "widget.back": string;
   "widget.forward": string;
+  "wiki.skipped": string;
+  "wiki.busy": string;
+  "wiki.ambiguous": string;
+  "wiki.missing": string;
   "wiki.openNewWidget": string;
 
   // In-document search
@@ -969,6 +973,10 @@ const en: TranslationStrings = {
   "widget.widen": "Widen content",
   "widget.back": "Back",
   "widget.forward": "Forward",
+  "wiki.skipped": "Could not update links in the following notes. Check for unsaved edits or changes on disk.",
+  "wiki.busy": "Save the open file before renaming or moving it.",
+  "wiki.ambiguous": "Multiple files match. Use a folder path.",
+  "wiki.missing": "File or section not found",
   "wiki.openNewWidget": "Open in new widget",
 
   "search.placeholder": "Find in file",
@@ -1556,6 +1564,10 @@ const ja: TranslationStrings = {
   "widget.widen": "本文幅を広く",
   "widget.back": "戻る",
   "widget.forward": "進む",
+  "wiki.skipped": "次のノートのリンクを更新できませんでした。未保存の編集やディスク上の変更を確認してください。",
+  "wiki.busy": "名前の変更や移動の前に、開いているファイルを保存してください。",
+  "wiki.ambiguous": "候補が複数あります。フォルダ名を含めて指定してください。",
+  "wiki.missing": "ファイルまたはセクションが見つかりません",
   "wiki.openNewWidget": "新しいWidgetで開く",
 
   "search.placeholder": "ファイル内を検索",

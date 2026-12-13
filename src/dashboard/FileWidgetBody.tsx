@@ -27,7 +27,9 @@ import {
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n/context";
-import { MarkdownPreview } from "../components/MarkdownPreview";
+import { WikiEmbed, WikiMarkdown } from "../components/WikiMarkdown";
+import { useWikiInput } from "../components/useWikiInput";
+import { wikiCandidates } from "../lib/wikiTree";
 import {
   AddFrontmatterButton,
   FrontmatterEditor,
@@ -75,8 +77,6 @@ import {
   isLocalDocumentHref,
   localHrefToPathCandidates,
   pathDirName,
-  transformWikiLinks,
-  wikiEmbedPathCandidates,
 } from "../lib/wikiLinks";
 import {
   type MemoDraft,
@@ -126,6 +126,7 @@ function SearchableRawEditor({
   onKeyDown,
   textareaRef,
   ariaLabel,
+  wikiScope,
   readOnly = false,
 }: {
   value: string;
@@ -136,8 +137,10 @@ function SearchableRawEditor({
   onKeyDown?: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   ariaLabel: string;
+  wikiScope?: FileRef["scope"];
   readOnly?: boolean;
 }) {
+  const wiki = useWikiInput(textareaRef, readOnly ? undefined : wikiScope, onChange);
   const [showLineNumbers, setShowLineNumbers] = useState(() =>
     localStorage.getItem("gemihub-editor-line-numbers") !== "false"
   );
@@ -211,14 +214,20 @@ function SearchableRawEditor({
         className="raw-editor widget-raw-editor"
         value={value}
         readOnly={readOnly}
-        onChange={(event) => onChange(event.target.value)}
+        data-wiki-scope={readOnly ? undefined : wikiScope}
+        onChange={(event) => {
+          onChange(event.target.value);
+          wiki.inspect(event.target);
+        }}
         onContextMenu={onContextMenu}
-        onKeyDown={onKeyDown}
+        onBlur={wiki.close}
+        onKeyDown={event => { if (!wiki.keyDown(event)) onKeyDown?.(event); }}
         onScroll={(event) => syncScroll(event.currentTarget)}
         spellCheck={false}
         wrap="off"
         aria-label={ariaLabel}
       />
+      {wiki.menu}
     </div>
   );
 }
@@ -557,9 +566,6 @@ export function FileWidgetBody({
     parsedFrontmatter.hasFrontmatter && parsedFrontmatter.valid
       ? parsedFrontmatter.body
       : documentContent;
-  const previewContent = useMemo(() => transformWikiLinks(markdownBody), [
-    markdownBody,
-  ]);
 
   const [memoEntries, setMemoEntries] = useState<MemoEntry[]>([]);
   const [memoLoading, setMemoLoading] = useState(false);
@@ -1031,10 +1037,11 @@ export function FileWidgetBody({
   );
 
   const resolveWikiLinkPath = useCallback(
-    async (href: string): Promise<string> => {
+    async (href: string, sourcePath: string): Promise<string> => {
+      const dir = pathDirName(sourcePath) || (sourcePath === filePath ? wikiBaseDirPath : "");
       const paths = href.startsWith("#wiki")
-        ? wikiEmbedPathCandidates(wikiBaseDirPath, href)
-        : localHrefToPathCandidates(wikiBaseDirPath, href);
+        ? await wikiCandidates(storedFile?.scope || "workspace", dir, href)
+        : localHrefToPathCandidates(dir, href);
       for (const path of paths) {
         try {
           const ref = fileRef(
@@ -1052,40 +1059,16 @@ export function FileWidgetBody({
       }
       return paths[0] ?? "";
     },
-    [storedFile?.scope, wikiBaseDirPath],
-  );
-
-  const resolveMarkdownImageSrc = useCallback(
-    async (src: string): Promise<string> => {
-      if (!src || /^(?:data:|blob:|https?:|\/\/)/i.test(src)) return src;
-      const paths = src.startsWith("#wikiembed:")
-        ? wikiEmbedPathCandidates(wikiBaseDirPath, src)
-        : localHrefToPathCandidates(wikiBaseDirPath, src);
-      for (const path of paths) {
-        try {
-          const file = await readFileRef(fileRef(
-            /^(?:[a-z]:[\\/]|\/|\\\\)/i.test(path)
-              ? "absolute"
-              : storedFile?.scope || "workspace",
-            path,
-          ));
-          if (file?.content.startsWith("data:")) return file.content;
-        } catch {
-          // Try workspace-relative and parent-root candidates in order.
-        }
-      }
-      return src;
-    },
-    [storedFile?.scope, wikiBaseDirPath],
+    [storedFile?.scope, wikiBaseDirPath, filePath],
   );
 
   const openWikiLink = useCallback(
-    (href: string, event: ReactMouseEvent<HTMLElement>) => {
+    (href: string, event: ReactMouseEvent<HTMLElement>, sourcePath: string) => {
       if (!isLocalDocumentHref(href)) return;
       event.preventDefault();
       event.stopPropagation();
       setWikiLinkPopup(null);
-      void resolveWikiLinkPath(href).then((path) => {
+      void resolveWikiLinkPath(href, sourcePath).then((path) => {
         if (path) onNavigatePath(path);
       });
     },
@@ -1093,7 +1076,7 @@ export function FileWidgetBody({
   );
 
   const openWikiLinkMenu = useCallback(
-    (href: string, event: ReactMouseEvent<HTMLElement>) => {
+    (href: string, event: ReactMouseEvent<HTMLElement>, sourcePath: string) => {
       if (!isLocalDocumentHref(href)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -1102,7 +1085,7 @@ export function FileWidgetBody({
       const rawY = rect ? event.clientY - rect.top : event.clientY;
       const x = rect ? Math.max(4, Math.min(rawX, rect.width - 190)) : rawX;
       const y = rect ? Math.max(4, Math.min(rawY, rect.height - 48)) : rawY;
-      void resolveWikiLinkPath(href).then((path) => {
+      void resolveWikiLinkPath(href, sourcePath).then((path) => {
         if (path) setWikiLinkPopup({ x, y, path });
       });
     },
@@ -2123,12 +2106,13 @@ export function FileWidgetBody({
               }px`,
             }}
           >
-            <MarkdownPreview
-              content={previewContent}
+            <WikiMarkdown
+              body={markdownBody}
+              path={filePath}
+              scope={storedFile?.scope || "workspace"}
               isDark={isDark}
               onLinkClick={openWikiLink}
               onLinkContextMenu={openWikiLinkMenu}
-              resolveImageSrc={resolveMarkdownImageSrc}
             />
           </div>
         </div>
@@ -2169,6 +2153,14 @@ export function FileWidgetBody({
             <FileWidgetWysiwygEditor
               key={`${downloadPath}:${widget.config.contentRevision ?? ""}`}
               value={markdownBody}
+              renderInternalLinkPreview={target => <WikiEmbed snippet src={"#wiki:" + encodeURIComponent(target)}
+                path={filePath} scope={storedFile?.scope || "workspace"} isDark={isDark} onLinkClick={openWikiLink} />}
+              renderInternalEmbed={spec => <WikiEmbed src={"#wikiembed:" + encodeURIComponent(spec)}
+                path={filePath} scope={storedFile?.scope || "workspace"} isDark={isDark} onLinkClick={openWikiLink} />}
+              onInternalLinkClick={target => {
+                void resolveWikiLinkPath("#wiki:" + encodeURIComponent(target), filePath)
+                  .then(path => { if (path) onNavigatePath(path); });
+              }}
               onImageChange={uploadMarkdownImage}
               workspaceSourcePath={storedFile?.scope === "workspace"
                 ? storedFile.path
@@ -2203,6 +2195,7 @@ export function FileWidgetBody({
         readOnly={readOnly}
         onKeyDown={readOnly ? undefined : handleSpeechEditorKeyDown}
         ariaLabel="Raw Markdown"
+        wikiScope={storedFile?.scope || "workspace"}
       />
     );
   };

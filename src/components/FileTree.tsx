@@ -32,6 +32,8 @@ import {
 } from "lucide-react";
 import { MoveToFolderDialog } from "./MoveToFolderDialog";
 import { EncryptedFileModal } from "./EncryptedFileModal";
+import { renameWithWikiLinks, wikiFiles } from "../lib/wikiTree";
+import { wikiEmbeds } from "../lib/wikiLinks";
 import { useI18n } from "../i18n/context";
 import { encryptWorkspaceFile } from "../lib/fileEncryption";
 import { isEncryptedFile } from "../lib/hybridEncryption";
@@ -61,7 +63,6 @@ import {
   fileRefFromBackendPath,
   openContainingFolderRef,
   readFileRef,
-  renameFileRef,
   trashFileRef,
   writeFileRef,
 } from "../lib/fileRef";
@@ -212,6 +213,7 @@ function TreeRow({
   scope: TreeMode;
   decorations: ReadonlyMap<string, FileTreeDecoration>;
 }) {
+  const { t: tr } = useI18n();
   const expansionKey = `${scope}:${node.path}`;
   const isOpen = expanded.has(expansionKey);
   const protectedWorkspaceRoot =
@@ -233,9 +235,9 @@ function TreeRow({
       } else if (kind === "rename") {
         const nextName = prompt("Rename", node.name)?.trim();
         if (nextName && nextName !== node.name) {
-          await renameFileRef(
-            ref(node.path),
-            ref(joinPath(parentPath(node.path), nextName)),
+          await renameWithWikiLinks(
+            ref(node.path), ref(joinPath(parentPath(node.path), nextName)),
+            tr("wiki.skipped"), tr("wiki.busy"),
           );
         }
       } else if (confirm(`Move ${node.path} to Trash?`)) {
@@ -806,7 +808,7 @@ export function FileTree({
     );
     if (issue) throw new Error(tr(`files.moveIssue.${issue}`));
     const target = workspaceMoveTarget(source.path, destination);
-    await renameFileRef(source, fileRef(scope, target));
+    await renameWithWikiLinks(source, fileRef(scope, target), tr("wiki.skipped"), tr("wiki.busy"));
     try {
       await relocateWorkspaceMemos([
         {
@@ -1093,9 +1095,17 @@ export function FileTree({
       endAutoScroll();
       if (!drag.active) return;
       suppressExternalClickUntilRef.current = Date.now() + 300;
-      const target = document.elementFromPoint(event.clientX, event.clientY)
-        ?.closest<HTMLElement>("[data-workspace-drop]");
+      const underPointer = document.elementFromPoint(event.clientX, event.clientY);
+      const target = underPointer?.closest<HTMLElement>("[data-workspace-drop]");
       if (!target) {
+        const editor = underPointer?.closest<HTMLTextAreaElement>("textarea[data-wiki-scope]");
+        if (event.type === "pointerup" && editor?.dataset.wikiScope === drag.file.scope && !drag.node.isDir) {
+          const workspace = drag.file.scope === "workspace";
+          const selected = workspace ? workspaceSelection : externalSelection;
+          const paths = selected.has(drag.file.path) ? [...selected] : [drag.file.path];
+          const text = wikiEmbeds(wikiFiles(workspace ? workspaceNodes : nodes), paths);
+          if (text) editor.dispatchEvent(new CustomEvent("kiokuflow:wiki-drop", { detail: text }));
+        }
         draggedExternalRef.current = [];
         setDraggedExternal([]);
         setExternalDropTarget(null);

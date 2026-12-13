@@ -532,6 +532,7 @@ interface WailsAppApi {
   ) => Promise<DirectoryFileEntry[]>;
   ReadWorkspaceFileBase64: (path: string) => Promise<string>;
   ReadWorkspaceFile: (path: string) => Promise<LocalFileResult>;
+  ReplaceWikiNote: (scope: string, base: string, path: string, before: string, after: string) => Promise<void>;
   WriteLiveNote: (workspace: string, name: string, path: string, content: string, editorContent: string | null) => Promise<string>;
   ReadLiveWorkspaceTool: (workspace: string, name: string, argumentsJSON: string) => Promise<unknown>;
   WriteWorkspaceFile: (path: string, content: string) => Promise<void>;
@@ -950,6 +951,13 @@ export async function readWorkspaceFile(
 ): Promise<LocalFileResult | null> {
   if (!path) return null;
   return await appApi()?.ReadWorkspaceFile(path) ?? null;
+}
+
+export async function replaceWikiNote(scope: string, base: string, path: string, before: string, after: string) {
+  const api = appApi();
+  if (!api) throw new Error("Wiki link updates require the desktop app.");
+  await api.ReplaceWikiNote(scope, base, path, before, after);
+  return path;
 }
 
 export async function writeLiveNote(workspace: string, name: string, path: string, content: string, editorContent: string | null) {

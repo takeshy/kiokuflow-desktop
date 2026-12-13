@@ -2,6 +2,7 @@ import ReactMarkdown, { type Components, defaultUrlTransform } from "react-markd
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import {
+  type ReactNode,
   type ImgHTMLAttributes,
   type MouseEvent,
   useEffect,
@@ -213,6 +214,7 @@ export function MarkdownPreview({
   resolveImageSrc,
   onImageClick,
   onTaskChange,
+  renderWikiEmbed,
   taskChangeOffset = 0,
   scrollTables = false,
 }: {
@@ -223,6 +225,7 @@ export function MarkdownPreview({
   resolveImageSrc?: (src: string) => Promise<string>;
   onImageClick?: (src: string) => void;
   onTaskChange?: (index: number, completed: boolean) => void;
+  renderWikiEmbed?: (src: string) => ReactNode;
   taskChangeOffset?: number;
   scrollTables?: boolean;
 }) {
@@ -283,7 +286,11 @@ export function MarkdownPreview({
           h6: ({ children }) => (
             <h6 id={slugify(textFromChildren(children))}>{children}</h6>
           ),
-          img: ({ src, alt, ...props }) => (
+          p: ({ node, children }) => renderWikiEmbed && node?.children.some(child =>
+            child.type === "element" && child.tagName === "img" && String(child.properties.src).startsWith("#wikiembed:"))
+            ? <div className="wiki-embed-paragraph">{children}</div> : <p>{children}</p>,
+          img: ({ src, alt, ...props }) => renderWikiEmbed && src?.startsWith("#wikiembed:")
+            ? renderWikiEmbed(src) : (
             <MarkdownImage
               src={src}
               alt={alt}

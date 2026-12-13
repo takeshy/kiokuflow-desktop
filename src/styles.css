@@ -16346,3 +16346,31 @@ body.resizing-modal {
   cursor: pointer;
 }
 .chat-skill-menu > input[type="search"] { width: 100%; }
+
+.wiki-options {
+  position: absolute;
+  z-index: 5;
+  inset: auto 12px 12px;
+  max-height: 45%;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 4px 14px #0002;
+}
+.wiki-options button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  padding: 5px 8px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.wiki-options button:is(:hover, [aria-pressed="true"]) { background: var(--panel-subtle); }
+.wiki-embed-paragraph { margin-block: 0.75em; }
+.wiki-document, .wiki-canvas-button, .wiki-embed-paragraph :is(audio, video) { max-width: 100%; }
+.wiki-canvas-button { display: block; width: 100%; background: var(--panel-subtle); border: 0; cursor: pointer; }
+.wiki-canvas { width: 100%; max-height: 24rem; }
