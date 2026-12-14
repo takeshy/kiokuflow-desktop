@@ -5,6 +5,15 @@ export type Language = "en" | "ja";
 export type LanguageSetting = Language | "system";
 
 export interface TranslationStrings {
+  "markdown.footnotes": string;
+  "markdown.back": string;
+  "markdown.namespaces": string;
+  "markdown.graph": string;
+  "markdown.resetZoom": string;
+  "markdown.diagram": string;
+  "markdown.source": string;
+  "markdown.large": string;
+  "markdown.invalid": string;
   "rag.searchSettings": string;
   "rag.minVector": string;
   "rag.minVectorHint": string;
@@ -558,6 +567,15 @@ export interface TranslationStrings {
 }
 
 const en: TranslationStrings = {
+  "markdown.footnotes": "Footnotes",
+  "markdown.back": "Back to reference {id}",
+  "markdown.namespaces": "Namespaces",
+  "markdown.graph": "RDF graph",
+  "markdown.resetZoom": "Reset zoom",
+  "markdown.diagram": "Diagram",
+  "markdown.source": "Source",
+  "markdown.large": "This diagram is too large. Showing the Turtle source.",
+  "markdown.invalid": "Could not draw the Turtle graph.",
   "rag.searchSettings": "Search settings",
   "rag.minVector": "Min vector similarity",
   "rag.minVectorHint": "Only vector candidates must exceed this cosine similarity. Hybrid search also includes BM25 matches and ranks results by RRF.",
@@ -1158,6 +1176,15 @@ const en: TranslationStrings = {
 };
 
 const ja: TranslationStrings = {
+  "markdown.footnotes": "脚注",
+  "markdown.back": "本文の参照位置 {id} に戻る",
+  "markdown.namespaces": "名前空間",
+  "markdown.graph": "RDF グラフ",
+  "markdown.resetZoom": "倍率をリセット",
+  "markdown.diagram": "図を表示",
+  "markdown.source": "ソース",
+  "markdown.large": "図が大きすぎるため、Turtle のソースを表示します。",
+  "markdown.invalid": "Turtle を図に変換できませんでした。",
   "rag.searchSettings": "検索設定",
   "rag.minVector": "最小ベクトル類似度",
   "rag.minVectorHint": "ベクトル候補はコサイン類似度がこの値を超えるものに限ります。ハイブリッド検索ではBM25の一致も含め、RRFで順位を決めます。",

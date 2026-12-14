@@ -6890,6 +6890,122 @@ body.resizing-side-pane * {
   background: color-mix(in srgb, #7c3aed 7%, var(--panel));
 }
 
+.markdown-preview [data-footnotes] li:focus,
+.markdown-preview [data-footnote-ref]:focus {
+  background: var(--accent-soft);
+  border-radius: 4px;
+}
+
+.turtle-preview {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.turtle-preview figcaption,
+.turtle-preview button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.turtle-preview figcaption {
+  flex-wrap: wrap;
+  background: var(--panel-subtle);
+  padding: 6px 12px;
+}
+
+.turtle-preview strong {
+  margin-right: auto;
+}
+
+.turtle-preview button {
+  cursor: pointer;
+  border: 0;
+  border-radius: 5px;
+  padding: 5px 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.turtle-preview button:hover:enabled {
+  background: var(--border);
+}
+
+.turtle-preview button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.turtle-preview pre {
+  margin: 0;
+  border: 0;
+}
+
+.turtle-graph {
+  max-height: 65vh;
+  overflow: auto;
+}
+
+.turtle-graph svg {
+  display: block;
+  margin: auto;
+  font-family: monospace;
+}
+
+.turtle-preview summary {
+  cursor: pointer;
+  border-top: 1px solid var(--border);
+  padding: 8px 14px;
+}
+
+.turtle-namespaces {
+  margin: 0;
+  padding: 0 14px;
+  font-family: monospace;
+}
+
+.turtle-namespaces > div,
+.turtle-namespaces dd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.turtle-namespaces > div {
+  padding: 8px 0;
+}
+
+.turtle-namespaces > div + div {
+  border-top: 1px solid var(--border);
+}
+
+.turtle-namespaces dt {
+  flex: 0 0 6em;
+  padding: 3px;
+  border-radius: 5px;
+  text-align: center;
+  font-weight: bold;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.turtle-namespaces svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.turtle-warning {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
 .mermaid-block {
   display: flex;
   justify-content: center;

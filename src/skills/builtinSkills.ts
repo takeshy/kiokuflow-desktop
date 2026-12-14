@@ -92,9 +92,15 @@ Common properties include \`tags\` (searchable labels) and \`aliases\` (alternat
 
 Tags can contain letters, numbers (not first character), underscores, hyphens, and forward slashes.
 
+## Footnotes and Turtle diagrams
+
+Use \`[^21]\` in the text and put \`[^21]: Reference text\` in a separate paragraph. The preview links each citation to its footnote and provides a link back.
+
+Use a fenced \`turtle\` or \`ttl\` block for RDF triples. The preview draws their relationships. Prefix declarations alone show a namespace list.
+
 ## Compatibility Notes
 
-Obsidian comments (\`%%...%%\`), highlights (\`==...==\`), LaTeX math, footnotes, block IDs, heading-target navigation, foldable callouts, note/section embeds, and PDF page embeds are not rendered as special syntax by kiokuflow-desktop. Use ordinary Markdown or HTML when the visual result matters.`,
+Obsidian comments (\`%%...%%\`), highlights (\`==...==\`), LaTeX math, block IDs, heading-target navigation, foldable callouts, note/section embeds, and PDF page embeds are not rendered as special syntax by kiokuflow-desktop. Use ordinary Markdown or HTML when the visual result matters.`,
   references: [
     `[CALLOUTS.md]
 # Callouts Reference

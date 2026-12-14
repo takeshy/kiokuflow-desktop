@@ -5,12 +5,18 @@ import {
   type ReactNode,
   type ImgHTMLAttributes,
   type MouseEvent,
+  lazy,
+  Suspense,
   useEffect,
+  useId,
   useState,
 } from "react";
+import { useI18n } from "../i18n/context";
 import { MermaidCodeBlock } from "./MermaidCodeBlock";
 import { isLocalDocumentHref } from "../lib/wikiLinks";
 import { workflowCodeBlockToMermaid } from "../workflow/codeBlock";
+
+const TurtlePreview = lazy(() => import("./TurtlePreview"));
 
 type MarkdownNode = {
   type?: string;
@@ -229,11 +235,15 @@ export function MarkdownPreview({
   taskChangeOffset?: number;
   scrollTables?: boolean;
 }) {
+  const { t } = useI18n();
+  // Embeds and dashboard widgets may show the same note more than once.
+  const footnotePrefix = `note-${useId()}-`;
   let taskIndex = 0;
   return (
     <div className="markdown-preview">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkCallouts]}
+        remarkRehypeOptions={{ clobberPrefix: footnotePrefix, footnoteLabel: t("markdown.footnotes") }}
         rehypePlugins={[rehypeHighlight]}
         urlTransform={(url) =>
           isLocalDocumentHref(url) ? url : defaultUrlTransform(url)}
@@ -271,7 +281,9 @@ export function MarkdownPreview({
           h1: ({ children }) => (
             <h1 id={slugify(textFromChildren(children))}>{children}</h1>
           ),
-          h2: ({ children }) => (
+          h2: ({ id, children }) => id === "footnote-label" ? (
+            <h2 id={footnotePrefix + "label"} hidden>{children}</h2>
+          ) : (
             <h2 id={slugify(textFromChildren(children))}>{children}</h2>
           ),
           h3: ({ children }) => (
@@ -299,7 +311,41 @@ export function MarkdownPreview({
               {...props}
             />
           ),
-          a: ({ href, children, ...props }) => {
+          li: ({ node: _node, id, children, ...props }) => {
+            const prefix = footnotePrefix + "fn-";
+            if (!id?.startsWith(prefix)) return <li {...props} id={id}>{children}</li>;
+            const label = id.slice(prefix.length);
+            return (
+              <li {...props} id={id} tabIndex={-1} value={/^\d+$/.test(label) ? Number(label) : props.value}>
+                {children}
+              </li>
+            );
+          },
+          a: ({ href, children, node: _node, ...props }) => {
+            if (href?.startsWith("#" + footnotePrefix)) {
+              const targetId = href.slice(1);
+              const suffix = targetId.slice(footnotePrefix.length);
+              const number = suffix.match(/^fn-(\d+)$/)?.[1];
+              const back = suffix.match(/^fnref-(.+)$/)?.[1];
+              return (
+                <a
+                  {...props}
+                  href={href}
+                  aria-describedby={back ? undefined : footnotePrefix + "label"}
+                  aria-label={back ? t("markdown.back").replace("{id}", back) : props["aria-label"]}
+                  onClick={(event) => {
+                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                    const target = event.currentTarget.ownerDocument.getElementById(targetId);
+                    if (!target) return;
+                    event.preventDefault();
+                    target.focus({ preventScroll: true });
+                    target.scrollIntoView({ block: "center", inline: "nearest" });
+                  }}
+                >
+                  {number ?? children}
+                </a>
+              );
+            }
             if (href && onLinkClick && isLocalDocumentHref(href)) {
               return (
                 <button
@@ -364,7 +410,20 @@ export function MarkdownPreview({
               </blockquote>
             );
           },
-          code({ className, children, ...props }) {
+          pre({ node, children, ...props }) {
+            const code = node?.children[0];
+            const classes = code?.type === "element" && code.tagName === "code" && code.properties.className;
+            const fallback = <pre {...props}>{children}</pre>;
+            if (Array.isArray(classes) && classes.some(name => /^language-(turtle|ttl)$/i.test(String(name)))) {
+              return (
+                <Suspense fallback={fallback}>
+                  <TurtlePreview source={textFromChildren(children).replace(/\n$/, "")} />
+                </Suspense>
+              );
+            }
+            return fallback;
+          },
+          code({ className, children, node: _node, ...props }) {
             const isMermaid = /language-mermaid/.test(className || "");
             if (isMermaid) {
               return (

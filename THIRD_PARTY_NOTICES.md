@@ -41,6 +41,8 @@ kiokuflow-desktop distributions also bundle the following open-source libraries:
 - Pele zoom-control reset icon (Lucide v1.14.0) — ISC — Copyright (c) 2026 Lucide Icons and Contributors
 - [react-markdown](https://github.com/remarkjs/react-markdown) — MIT — Copyright (c) Espen Hovlandsdal
 - [remark-gfm](https://github.com/remarkjs/remark-gfm) — MIT — Copyright (c) Titus Wormer <tituswormer@gmail.com>
+- [N3.js](https://github.com/rdfjs/N3.js) — MIT — Copyright ©2012–present N3.js contributors
+- [Dagre](https://github.com/dagrejs/dagre) and [Graphlib](https://github.com/dagrejs/graphlib) — MIT — Copyright (c) 2012-2014 Chris Pettitt
 - [rehype-highlight](https://github.com/rehypejs/rehype-highlight) — MIT — Copyright (c) Titus Wormer <tituswormer@gmail.com>
 - [js-yaml](https://github.com/nodeca/js-yaml) — MIT — Copyright (C) 2011-2015 by Vitaly Puzrin
 - [fflate](https://github.com/101arrowz/fflate) — MIT — Copyright (c) 2026 Arjun Barrett

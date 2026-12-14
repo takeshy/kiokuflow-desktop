@@ -14,12 +14,14 @@
     "test": "npm run generate:builtin-okf && vitest run"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.5",
     "@vitejs/plugin-react": "^5.1.2",
     "fflate": "^0.8.2",
     "highlight.js": "^11.11.1",
     "js-yaml": "^4.1.0",
     "lucide-react": "^0.563.0",
     "mdast-util-from-markdown": "^2.1.0",
+    "n3": "^2.13.12",
     "pdfjs-dist": "^6.1.200",
     "pele": "^1.6.0",
     "react": "^19.2.4",
@@ -32,6 +34,7 @@
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
+    "@types/n3": "^1.26.6",
     "@types/node": "^24.19.2",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
