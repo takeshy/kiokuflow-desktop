@@ -530,6 +530,10 @@ interface WailsAppApi {
   ListWorkspaceDirectoryEntries: (
     path: string,
   ) => Promise<DirectoryFileEntry[]>;
+  ReadWorkspaceChunk: (path: string, offset: number, length: number, expectedSize: number) => Promise<string>;
+  BeginWorkspaceWrite: (path: string, previous: string) => Promise<string>;
+  AppendWorkspaceChunk: (id: string, offset: number, data: string) => Promise<void>;
+  EndWorkspaceWrite: (id: string, length: number) => Promise<void>;
   ReadWorkspaceFileBase64: (path: string) => Promise<string>;
   ReadWorkspaceFile: (path: string) => Promise<LocalFileResult>;
   ReplaceWikiNote: (scope: string, base: string, path: string, before: string, after: string) => Promise<void>;
@@ -938,6 +942,35 @@ export async function listWorkspaceDirectoryEntries(
   path: string,
 ): Promise<DirectoryFileEntry[]> {
   return await appApi()?.ListWorkspaceDirectoryEntries(path) ?? [];
+}
+
+export async function readWorkspaceChunk(path: string, offset: number, length: number, expectedSize: number) {
+  const api = appApi();
+  if (!api) throw new Error("Chunk reads require the desktop app.");
+  return api.ReadWorkspaceChunk(path, offset, length, expectedSize);
+}
+
+export async function writeWorkspaceChunks(
+  path: string, previous: string, chunks: AsyncIterable<Uint8Array>,
+) {
+  const api = appApi();
+  if (!api) throw new Error("Chunk writes require the desktop app.");
+  const id = await api.BeginWorkspaceWrite(path, previous);
+  let offset = 0;
+  try {
+    for await (const bytes of chunks) {
+      let raw = "";
+      for (let i = 0; i < bytes.length; i += 32768) {
+        raw += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      }
+      await api.AppendWorkspaceChunk(id, offset, btoa(raw));
+      offset += bytes.length;
+    }
+  } catch (error) {
+    await api.EndWorkspaceWrite(id, -1).catch(() => undefined);
+    throw error;
+  }
+  await api.EndWorkspaceWrite(id, offset);
 }
 
 export async function readWorkspaceFileBase64(path: string): Promise<string> {

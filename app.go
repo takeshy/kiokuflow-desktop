@@ -23,6 +23,7 @@ type App struct {
 	directoryMu        sync.RWMutex
 	directoryBase      string
 	fileWriteMu        sync.Mutex
+	workspaceWrites    map[string]*workspaceWrite
 	workspaceMu        sync.Mutex
 	workspaceConfigDir string
 	workspaceState     WorkspaceState

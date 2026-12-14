@@ -155,6 +155,8 @@ export interface PluginAPI {
   workspaceFiles?: {
     current(): Promise<PluginFileRoot | null>;
     inventory(): Promise<DirectoryFileEntry[]>;
+    readChunk?(path: string, offset: number, length: number, expectedSize: number): Promise<string>;
+    writeChunks?(path: string, previous: string, chunks: AsyncIterable<Uint8Array>): Promise<void>;
     readBase64?(path: string): Promise<string>;
     read(path: string): Promise<string>;
     create(path: string, content: string | ArrayBuffer): Promise<void>;

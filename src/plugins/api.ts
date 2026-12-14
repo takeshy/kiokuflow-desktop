@@ -15,6 +15,8 @@ import {
   readFile,
   readWorkspaceFile,
   readWorkspaceFileBase64,
+  readWorkspaceChunk,
+  writeWorkspaceChunks,
   renameFile,
   renameWorkspaceFile,
   searchFiles,
@@ -301,6 +303,14 @@ export function createPluginAPI(
           : null;
       },
       inventory: listWorkspaceFiles,
+      readChunk(path, offset, length, expectedSize) {
+        return readWorkspaceChunk(pluginFilePath(path, "workspace"), offset, length, expectedSize);
+      },
+      async writeChunks(path, previous, chunks) {
+        const target = pluginFilePath(path, "workspace");
+        await writeWorkspaceChunks(target, previous, chunks);
+        notifyFileChanged("workspace", target, previous ? "updated" : "created");
+      },
       readBase64(path) {
         return readWorkspaceFileBase64(pluginFilePath(path, "workspace"));
       },
