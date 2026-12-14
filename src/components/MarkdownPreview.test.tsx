@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { text } from "node:stream/consumers";
+import { prerenderToNodeStream } from "react-dom/static";
 import { buildTurtleDiagram } from "../lib/turtleDiagram";
 import TurtlePreview from "./TurtlePreview";
 import { expect, test } from "vitest";
@@ -111,4 +113,46 @@ test("large Turtle blocks fall back to source before laying out a graph", () => 
   const html = renderToStaticMarkup(<TurtlePreview source={source} />);
   expect(html).toContain("ex:step200");
   expect(html).not.toContain("<svg");
+});
+
+test("Turtle fences share earlier declarations only within the same Markdown preview", async () => {
+  const fence = (body: string, lang = "turtle") => `~~~${lang}\n${body}\n~~~`;
+  const example = fence("ntwf:Step a ntwf:Class .");
+  const content = [
+    example,
+    fence("@prefix ntwf: <https://one.example/#> .\n@prefix unused: <https://unused.example/> .", "ttl"),
+    fence("@prefix ntwf: <https://ignored.example/> .", "text"),
+    fence('ntwf:Step ntwf:label """\n@prefix ntwf: <https://literal.example/> .\n""" .'),
+    example,
+    fence("PREFIX ntwf: <https://two.example/#>\nntwf:Step a ntwf:Class .", "TTL"),
+    example,
+  ].join("\n\n");
+  const { prelude } = await prerenderToNodeStream(<>
+    <MarkdownPreview content={content} isDark={false} />
+    <MarkdownPreview content={example} isDark={false} />
+  </>);
+  const html = await text(prelude);
+  expect(html.match(/class="turtle-warning"/g)).toHaveLength(2);
+  expect(html.match(/<title>https:\/\/one.example\/#Step<\/title>/g)).toHaveLength(2);
+  expect(html.match(/<title>https:\/\/two.example\/#Step<\/title>/g)).toHaveLength(2);
+  expect(html.match(/<dt>unused:<\/dt>/g)).toHaveLength(1);
+});
+
+test("Turtle preview resolves SKOS-XL and paths without changing literals or explicit namespaces", () => {
+  const source = `ntwf:Gate skosxl:prefLabel ntwf:label/Gate .
+ntwf:label/Gate skosxl:literalForm "ntwf:label/Gate"@en ;
+  ntwf:url <https://example.org/ntwf:label/Gate> .`;
+  const prefixes = new Map([["ntwf", "https://example.org/#"]]);
+  const graph = buildTurtleDiagram(source, prefixes);
+  assert.equal(graph.kind, "graph");
+  assert.equal(graph.edges.length, 3);
+  assert.ok(graph.edges.some(edge => edge.title === "http://www.w3.org/2008/05/skos-xl#prefLabel"));
+  assert.ok(graph.nodes.some(node => node.title === "https://example.org/#label/Gate"));
+  assert.ok(graph.nodes.some(node => node.title === '"ntwf:label/Gate"@en'));
+  assert.ok(graph.nodes.some(node => node.title === "https://example.org/ntwf:label/Gate"));
+  const override = buildTurtleDiagram("@prefix skosxl: <https://custom.example/> .\n" + source, prefixes);
+  assert.equal(override.kind, "graph");
+  assert.ok(override.edges.some(edge => edge.title === "https://custom.example/prefLabel"));
+  assert.throws(() => buildTurtleDiagram("ntwf:Gate a ntwf:Class .\nunknown:x a ntwf:Class .", prefixes),
+    /Undefined prefix "unknown:" on line 2/);
 });

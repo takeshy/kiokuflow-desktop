@@ -13,6 +13,7 @@ import {
 } from "react";
 import { useI18n } from "../i18n/context";
 import { MermaidCodeBlock } from "./MermaidCodeBlock";
+import { extendTurtlePrefixes } from "../lib/turtlePrefixes";
 import { isLocalDocumentHref } from "../lib/wikiLinks";
 import { workflowCodeBlockToMermaid } from "../workflow/codeBlock";
 
@@ -20,6 +21,8 @@ const TurtlePreview = lazy(() => import("./TurtlePreview"));
 
 type MarkdownNode = {
   type?: string;
+  lang?: string | null;
+  position?: { start: { offset?: number } };
   value?: string;
   children?: MarkdownNode[];
   data?: {
@@ -141,6 +144,21 @@ function remarkCallouts() {
   return (tree: MarkdownNode) => visitBlockquotes(tree);
 }
 
+function remarkTurtlePrefixes(byOffset: Map<number, ReadonlyMap<string, string>>) {
+  return (tree: MarkdownNode) => {
+    let prefixes: ReadonlyMap<string, string> = new Map();
+    function visit(node: MarkdownNode) {
+      const offset = node.position?.start.offset;
+      if (node.type === "code" && /^(turtle|ttl)$/i.test(node.lang ?? "") && offset !== undefined) {
+        byOffset.set(offset, prefixes);
+        prefixes = extendTurtlePrefixes(prefixes, node.value ?? "");
+      }
+      node.children?.forEach(visit);
+    }
+    visit(tree);
+  };
+}
+
 function textFromChildren(value: unknown): string {
   if (typeof value === "string" || typeof value === "number") {
     return String(value);
@@ -238,11 +256,12 @@ export function MarkdownPreview({
   const { t } = useI18n();
   // Embeds and dashboard widgets may show the same note more than once.
   const footnotePrefix = `note-${useId()}-`;
+  const turtlePrefixes = new Map<number, ReadonlyMap<string, string>>();
   let taskIndex = 0;
   return (
     <div className="markdown-preview">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkCallouts]}
+        remarkPlugins={[remarkGfm, remarkCallouts, [remarkTurtlePrefixes, turtlePrefixes]]}
         remarkRehypeOptions={{ clobberPrefix: footnotePrefix, footnoteLabel: t("markdown.footnotes") }}
         rehypePlugins={[rehypeHighlight]}
         urlTransform={(url) =>
@@ -417,7 +436,10 @@ export function MarkdownPreview({
             if (Array.isArray(classes) && classes.some(name => /^language-(turtle|ttl)$/i.test(String(name)))) {
               return (
                 <Suspense fallback={fallback}>
-                  <TurtlePreview source={textFromChildren(children).replace(/\n$/, "")} />
+                  <TurtlePreview
+                    source={textFromChildren(children).replace(/\n$/, "")}
+                    prefixes={turtlePrefixes.get(node?.position?.start.offset ?? -1)}
+                  />
                 </Suspense>
               );
             }
