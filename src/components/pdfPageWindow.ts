@@ -1,11 +1,7 @@
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import { TextLayerBuilder } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { PdfPageLayout } from "../lib/pdfPageLayout";
-
-export interface PdfPosition {
-  page: number;
-  offset: number;
-}
+import type { PdfPosition, PdfReadingPosition } from "../lib/pdfReadingPosition";
 
 interface Slot {
   wrapper: HTMLDivElement;
@@ -40,6 +36,8 @@ export class PdfPageWindow {
     private zoom: number,
     private rendered: (page: number, layer: HTMLElement) => void,
     private pageChanged: (page: number) => void,
+    private reading?: PdfReadingPosition,
+    private initialPosition?: PdfPosition,
   ) {
     this.widest = base.width;
     this.scale = this.fitScale();
@@ -49,7 +47,11 @@ export class PdfPageWindow {
     this.positionPages();
     this.resize = new ResizeObserver(this.schedule);
     this.resize.observe(container);
-    container.addEventListener("scroll", this.schedule, { passive: true });
+    container.addEventListener("scroll", this.onScroll, { passive: true });
+    if (reading) {
+      window.addEventListener("pagehide", reading.flush);
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
+    }
     this.schedule();
   }
 
@@ -59,13 +61,13 @@ export class PdfPageWindow {
       : 1) * this.zoom / 100;
   }
 
-  position(): PdfPosition {
+  private position(): PdfPosition {
     const y = this.container.scrollTop + READING_POINT - PADDING;
     const page = this.layout.pageAt(y);
     return { page, offset: Math.max(0, Math.min(1, (y - this.layout.top(page)) / this.layout.height(page))) };
   }
 
-  scrollTopFor({ page, offset }: PdfPosition) {
+  private scrollTopFor({ page, offset }: PdfPosition) {
     if (page < 1 || page > this.doc.numPages) return undefined;
     // WebViews may round scrollTop to a whole pixel. At a fractional page
     // boundary rounding down would report the preceding page after a jump.
@@ -90,8 +92,10 @@ export class PdfPageWindow {
   async goTo(page: number) {
     const top = this.scrollTopFor({ page, offset: 0 });
     if (top === undefined || this.closed) return null;
+    this.initialPosition = undefined;
     this.container.scrollTop = top;
     this.update();
+    this.recordPosition();
     const slot = this.slots.get(page);
     await slot?.ready;
     return this.getTextLayer(page);
@@ -121,6 +125,20 @@ export class PdfPageWindow {
     slot.finish();
   }
 
+  private recordPosition() {
+    if (!this.reading || this.initialPosition || !this.container.clientHeight || !this.container.clientWidth) return;
+    this.reading.record(this.position());
+  }
+
+  private onScroll = () => {
+    this.recordPosition();
+    this.schedule();
+  };
+
+  private onVisibilityChange = () => {
+    if (document.hidden) this.reading?.flush();
+  };
+
   private schedule = () => {
     if (this.frame || this.closed) return;
     this.frame = requestAnimationFrame(() => {
@@ -139,6 +157,12 @@ export class PdfPageWindow {
       this.layout.width = this.base.width * scale;
       this.positionPages();
       this.container.scrollTop = this.scrollTopFor(position) ?? 0;
+    }
+
+    // Wait for a hidden widget to acquire its actual dimensions before restoring.
+    if (this.initialPosition) {
+      this.container.scrollTop = this.scrollTopFor(this.initialPosition) ?? 0;
+      this.initialPosition = undefined;
     }
 
     const y = this.container.scrollTop - PADDING;
@@ -228,7 +252,12 @@ export class PdfPageWindow {
   destroy() {
     this.closed = true;
     this.resize.disconnect();
-    this.container.removeEventListener("scroll", this.schedule);
+    this.container.removeEventListener("scroll", this.onScroll);
+    if (this.reading) {
+      window.removeEventListener("pagehide", this.reading.flush);
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+      this.reading.flush();
+    }
     cancelAnimationFrame(this.frame);
     this.slots.forEach((slot, number) => this.release(slot, number));
     this.track.remove();

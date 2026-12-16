@@ -381,7 +381,7 @@ export function KanbanCardModal(
             : error && !content
             ? <div className="dashboard-widget-error">{error}</div>
             : kind === "pdf"
-            ? <PdfViewer content={content} title={path} scalePercent={100} />
+            ? <PdfViewer content={content} title={path} readingFile={file} scalePercent={100} />
             : kind === "image"
             ? <ImageViewer src={content} alt={path} />
             : kind === "epub"

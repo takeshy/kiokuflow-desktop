@@ -1,5 +1,7 @@
 import {
+  createContext,
   forwardRef,
+  useContext,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -16,7 +18,9 @@ import {
   version,
 } from "pdfjs-dist";
 import { registerWorkspacePdf } from "../llm/openPdfOutline";
-import { PdfPageWindow, type PdfPosition } from "./pdfPageWindow";
+import { PdfPageWindow } from "./pdfPageWindow";
+import type { FileRef } from "../lib/fileRef";
+import { PdfReadingPosition } from "../lib/pdfReadingPosition";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { useI18n } from "../i18n/context";
 import { hasPdfHeader, pdfByteSource } from "../lib/pdfBytes";
@@ -31,10 +35,12 @@ import {
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+export const PdfFileKeyContext = createContext<(file: FileRef) => string>(
+  file => file.scope + ":" + file.path,
+);
+
 export interface PdfViewerHandle {
   scrollToPage: (page: number) => Promise<HTMLElement | null>;
-  getPosition: () => PdfPosition | undefined;
-  scrollTopFor: (position: PdfPosition) => number | undefined;
   getTextLayer: (page: number) => HTMLElement | null;
   getScrollContainer: () => HTMLElement | null;
   getPageCount: () => number;
@@ -78,6 +84,8 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
   content: string;
   title: string;
   workspacePath?: string;
+  readingFile?: FileRef;
+  legacyPosition?: { storageKey: string; key: string };
   scalePercent: number;
   onTextLayerRendered?: (page: number, root: HTMLElement) => void;
   onPagesReady?: (root: HTMLElement) => void;
@@ -89,6 +97,8 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
       content,
       title,
       workspacePath,
+      readingFile,
+      legacyPosition,
       scalePercent,
       onTextLayerRendered,
       onPagesReady,
@@ -98,6 +108,10 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
     ref,
   ) {
     const { t: tr } = useI18n();
+    const fileKey = useContext(PdfFileKeyContext);
+    const legacyStorageKey = legacyPosition?.storageKey;
+    const legacyKey = legacyPosition?.key;
+    const readingKey = readingFile ? fileKey(readingFile) : legacyKey;
     const containerRef = useRef<HTMLDivElement | null>(null);
     const windowRef = useRef<PdfPageWindow | null>(null);
     const docRef = useRef<PDFDocumentProxy | null>(null);
@@ -153,6 +167,12 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
               const page = await doc.getPage(1);
               if (cancelled) return;
               docRef.current = doc;
+              const reading = readingKey
+                ? new PdfReadingPosition(readingKey, JSON.stringify([doc.fingerprints, source.length]))
+                : undefined;
+              const legacy = legacyStorageKey && legacyKey
+                ? { storageKey: legacyStorageKey, key: legacyKey }
+                : undefined;
               const pages = new PdfPageWindow(container, doc, page.getViewport({ scale: 1 }), scalePercentRef.current,
                 (number, layer) => {
                   const match = searchMatchRef.current;
@@ -168,7 +188,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
                   currentPageRef.current = number;
                   setCurrentPage(number);
                   onCurrentPageChangeRef.current?.(number);
-                });
+                }, reading, reading?.restore(doc.numPages, legacy));
               windowRef.current = pages;
               if (workspacePath) unregister = registerWorkspacePdf(workspacePath, doc);
               setPageCount(doc.numPages);
@@ -199,7 +219,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
         docRef.current = null;
         void task?.destroy().catch(() => undefined);
       };
-    }, [content, workspacePath]);
+    }, [content, workspacePath, readingKey, legacyStorageKey, legacyKey]);
 
     useEffect(() => { windowRef.current?.setZoom(scalePercent); }, [scalePercent]);
 
@@ -268,8 +288,6 @@ export const PdfViewer = forwardRef<PdfViewerHandle, {
     useImperativeHandle(ref, () => ({
       scrollToPage,
       getTextLayer: page => windowRef.current?.getTextLayer(page) ?? null,
-      getPosition: () => windowRef.current?.position(),
-      scrollTopFor: position => windowRef.current?.scrollTopFor(position),
       getScrollContainer: () => containerRef.current,
       getPageCount: () => pageCount,
       getCurrentPage: () => currentPageRef.current,

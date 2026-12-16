@@ -266,12 +266,7 @@ function scrollLineHeight(target: HTMLElement): number {
 
 function scrollAnchorFor(
   target: HTMLElement,
-  pdf: PdfViewerHandle | null,
 ): FileViewPosition["anchor"] {
-  if (target === pdf?.getScrollContainer()) {
-    const position = pdf.getPosition();
-    return position ? { kind: "pdf-page", ...position } : undefined;
-  }
   if (target instanceof HTMLTextAreaElement) {
     return {
       kind: "text-line",
@@ -284,12 +279,7 @@ function scrollAnchorFor(
 function restoredTargetScrollTop(
   position: FileViewPosition,
   target: HTMLElement,
-  pdf: PdfViewerHandle | null,
 ): number {
-  if (position.anchor?.kind === "pdf-page" && target === pdf?.getScrollContainer()) {
-    const top = pdf.scrollTopFor(position.anchor);
-    if (top !== undefined) return top;
-  }
   if (
     position.anchor?.kind === "text-line" &&
     target instanceof HTMLTextAreaElement
@@ -740,7 +730,7 @@ export function FileWidgetBody({
       targetPath,
       top,
       ratio: maxScrollTop > 0 ? Math.min(1, top / maxScrollTop) : 0,
-      anchor: scrollAnchorFor(target, pdfRef.current),
+      anchor: scrollAnchorFor(target),
     };
     window.clearTimeout(viewPositionSaveTimerRef.current);
     viewPositionSaveTimerRef.current = window.setTimeout(
@@ -749,28 +739,13 @@ export function FileWidgetBody({
     );
   }, [persistPendingViewPosition, viewPositionKey]);
 
-  const restorePdfViewPosition = useCallback((target: HTMLElement) => {
-    let stored: FileViewPosition | null = null;
-    try {
-      stored = parseFileViewPosition(
-        localStorage.getItem(viewPositionStorageKey),
-        viewPositionKey,
-      );
-    } catch {
-      stored = null;
-    }
-    if (stored?.anchor?.kind !== "pdf-page") return;
-    // Page geometry is ready even when the saved page is outside the viewport.
-    target.scrollTop = restoredTargetScrollTop(stored, target, pdfRef.current);
-  }, [viewPositionKey, viewPositionStorageKey]);
-
   useEffect(() => () => {
     window.clearTimeout(viewPositionSaveTimerRef.current);
     persistPendingViewPosition();
   }, [persistPendingViewPosition, viewPositionKey]);
 
   useEffect(() => {
-    if (kind === "html" || kind === "epub") return;
+    if (kind === "html" || kind === "epub" || kind === "pdf") return;
     const root = searchRootRef.current;
     if (!root) return;
     let userScrolled = false;
@@ -778,7 +753,7 @@ export function FileWidgetBody({
     const onScroll = (event: Event) => {
       if (performance.now() < suppressScrollUntil) return;
       const target = event.target;
-      if (!(target instanceof HTMLElement) || !root.contains(target)) return;
+      if (!(target instanceof HTMLElement) || !root.contains(target) || target.closest(".pdf-viewer-pages")) return;
       userScrolled = true;
       scheduleViewPositionSave(scrollTargetPath(root, target), target);
     };
@@ -801,14 +776,14 @@ export function FileWidgetBody({
             return;
           }
           const target = scrollTargetAt(root, stored.targetPath);
-          if (!target) return;
+          if (!target || target.closest(".pdf-viewer-pages")) return;
           const maxScrollTop = Math.max(
             0,
             target.scrollHeight - target.clientHeight,
           );
           if (maxScrollTop === 0 && stored.top > 0) return;
           suppressScrollUntil = performance.now() + 120;
-          target.scrollTop = restoredTargetScrollTop(stored, target, pdfRef.current);
+          target.scrollTop = restoredTargetScrollTop(stored, target);
         }, delay));
       }
     }
@@ -857,7 +832,7 @@ export function FileWidgetBody({
           );
           if (maxScrollTop === 0 && stored.top > 0) return;
           suppressScrollUntil = performance.now() + 120;
-          target.scrollTop = restoredTargetScrollTop(stored, target, pdfRef.current);
+          target.scrollTop = restoredTargetScrollTop(stored, target);
         }, delay));
       }
     }
@@ -2043,7 +2018,8 @@ export function FileWidgetBody({
           content={documentContent}
           title={fileName}
           scalePercent={viewFontScale}
-          onPagesReady={restorePdfViewPosition}
+          readingFile={storedFile ?? undefined}
+          legacyPosition={{ storageKey: viewPositionStorageKey, key: viewPositionKey }}
           onTextLayerRendered={() => setPdfPagesTick((value) => value + 1)}
           onLoadError={recoverPdfFromDisk}
         />

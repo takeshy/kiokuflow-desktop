@@ -42,6 +42,7 @@ import { remapTreePath, type TreeRename } from "../lib/wikiTree";
 import type { LiveNoteEditorCheck } from "../llm/live/live-note-editors";
 import { useI18n } from "../i18n/context";
 import { epubToHtml, isEpubFileName } from "../lib/epub";
+import { PdfFileKeyContext } from "../components/PdfViewer";
 import { FileWidgetBody } from "./FileWidgetBody";
 import { CopyMarkdownButton } from "../components/CopyMarkdownButton";
 import {
@@ -2791,7 +2792,12 @@ export function DashboardView({
   ];
   void navigationVersion;
 
+  const pdfFileKey = useCallback((file: FileRef) =>
+    file.scope === "absolute" ? file.path : fileWidgetWriteKey(file, directoryBase, workspaceBase),
+  [directoryBase, workspaceBase]);
+
   return (
+    <PdfFileKeyContext.Provider value={pdfFileKey}>
     <section className="dashboard-shell">
       <div className="dashboard-scroll">
         <div
@@ -4009,5 +4015,6 @@ export function DashboardView({
           : null;
       })()}
     </section>
+    </PdfFileKeyContext.Provider>
   );
 }

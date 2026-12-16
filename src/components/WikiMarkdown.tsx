@@ -134,6 +134,7 @@ export function WikiEmbed({src, snippet = false, ...props}: Omit<Props, "body"> 
     return <div className="wiki-document" style={{width, height: height || 400}}>
       <Suspense fallback={label}>
         <PDF ref={pdf} content={content} title={target} scalePercent={100}
+          readingFile={page ? undefined : fileRef(scope, name)}
           onPagesReady={() => { if (page) void pdf.current?.scrollToPage(page); }} />
       </Suspense>
     </div>;
