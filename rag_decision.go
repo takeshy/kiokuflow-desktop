@@ -16,7 +16,7 @@ import (
 
 const (
 	decisionEndpoint = "https://generativelanguage.googleapis.com/v1beta/decisions"
-	decisionModel    = "gemini-decision-1"
+	decisionModel    = "gemini-decision-2"
 	// Conservatively bound the entire JSON request, including question tokens.
 	// Oversized candidate sets are split without truncating document content.
 	maxRagRerankRequestBytes = 200_000

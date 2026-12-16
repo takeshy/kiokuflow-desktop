@@ -49,7 +49,7 @@ export function RerankingSelect({ settings, rag, ragName, value, onChange, onOpe
           >
             <option value="off">OFF</option>
             <option value="jev">Jev</option>
-            <option value="gemini">Gemini Decisions API</option>
+            <option value="gemini">Gemini Decision 2</option>
           </select>
           <ChevronDown size={16} aria-hidden="true" />
         </div>

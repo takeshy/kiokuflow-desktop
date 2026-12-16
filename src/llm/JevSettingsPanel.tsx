@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { verifyJev } from "../lib/wailsBackend";
-import { getOpenRouterAPIKey, saveChatSettings, type ChatSettings } from "./settings";
+import { GEMINI_DECISION_MODEL, getOpenRouterAPIKey, saveChatSettings, type ChatSettings } from "./settings";
 
 /** Verify the candidate connection before replacing saved keys or mode. */
 export async function verifyJevSettings(
@@ -54,8 +54,8 @@ export function JevSettingsPanel({ settings, onChange }: {
       <>
         <label className="settings-field"><span>Decision model for workflows and chat routing</span>
           <select value={settings.decisionModel} onChange={event => onChange({ ...settings,
-            decisionModel: event.target.value === "jev" ? "jev" : "gemini-decision-1" })}>
-            <option value="jev">Jev</option><option value="gemini-decision-1">Gemini Decisions</option>
+            decisionModel: event.target.value === "jev" ? "jev" : GEMINI_DECISION_MODEL })}>
+            <option value="jev">Jev</option><option value={GEMINI_DECISION_MODEL}>Gemini Decision 2</option>
           </select>
         </label>
         <label className="settings-check"><input type="checkbox" checked={settings.chatRoutingEnabled}

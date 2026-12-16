@@ -1,3 +1,4 @@
+import { GEMINI_DECISION_MODEL } from "../llm/settings";
 import type { ChatToolDefinition } from "../lib/wailsBackend";
 import { type WorkflowNodeType, workflowNodeTypes } from "./types";
 
@@ -198,7 +199,7 @@ export const getWorkflowSpecTool: ChatToolDefinition = {
 };
 
 const workflowNodeDocumentation: Record<WorkflowNodeType, string> = {
-  decision: "- decision: input, model (jev or gemini-decision-1), optional saveTo. For boolean, noul (0..1) or score, set prompt, trueNext and optional falseNext. Score needs ordered criteria. Numeric threshold defaults to midpoint. For choice, set criteria and branches mapping each choice to a node ID or end. For batch, set questions (named type, instructions and optional criteria), saveTo and next.",
+  decision: `- decision: input, model (jev or ${GEMINI_DECISION_MODEL}), optional saveTo. For boolean, noul (0..1) or score, set prompt, trueNext and optional falseNext. Score needs ordered criteria. Numeric threshold defaults to midpoint. For choice, set criteria and branches mapping each choice to a node ID or end. For batch, set questions (named type, instructions and optional criteria), saveTo and next.`,
   variable:
     "- variable: required name; optional value. Omit value only for caller-supplied input; it does not display a user prompt and is empty in a standalone run without caller input.",
   set:

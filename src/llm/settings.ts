@@ -321,6 +321,13 @@ export function selectSpeechEndpoint(
   };
 }
 
+export const GEMINI_DECISION_MODEL = "gemini-decision-2";
+
+// Saved settings and workflow nodes may still name the previous model.
+export function isGeminiDecisionModel(model: unknown): boolean {
+  return model === GEMINI_DECISION_MODEL || model === "gemini-decision-1";
+}
+
 export interface ChatSettings {
   encryptedCredentials?: Record<string, string>;
   speech: SpeechSettings;
@@ -363,7 +370,7 @@ export interface ChatSettings {
   jevApiKey: string;
   jevUseOpenRouter: boolean;
   okfRoot: string;
-  decisionModel: "jev" | "gemini-decision-1";
+  decisionModel: "jev" | typeof GEMINI_DECISION_MODEL;
   chatRoutingEnabled: boolean;
   chatHistoryLimit: number | null;
   maxSavedChatHistories: number;
@@ -1068,6 +1075,9 @@ export function loadChatSettings(
     return {
       ...defaultChatSettings,
       ...parsed,
+      decisionModel: isGeminiDecisionModel(parsed.decisionModel)
+        ? GEMINI_DECISION_MODEL
+        : parsed.decisionModel ?? defaultChatSettings.decisionModel,
       speech: loadSpeechSettings(parsed.speech),
       provider,
       model: isEmbeddingModel(parsed.model ?? "") || migratedProfiles.find(profile => profile.id === selectedModelProfileId)?.embeddingModels?.includes(parsed.model ?? "")

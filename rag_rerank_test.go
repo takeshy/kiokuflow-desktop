@@ -60,6 +60,15 @@ func TestRerankOFFAndProviderIsolation(t *testing.T) {
 				if r.URL.String() != expectedURL || r.Header.Get("Authorization") != expectedAuth || r.Header.Get("x-goog-api-key") != expectedGoogle {
 					t.Fatalf("wrong provider/key: %s", r.URL)
 				}
+				if provider == "gemini" {
+					var request ragDecisionRequest
+					if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+						t.Fatal(err)
+					}
+					if request.Model != "gemini-decision-2" {
+						t.Fatalf("unexpected Gemini reranking model: %q", request.Model)
+					}
+				}
 				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"answers":{"candidate_0":{"type":"score","score":2.8}}}`))}, nil
 			})}
 			defer func() { ragHTTPClient = previous }()

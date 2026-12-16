@@ -45,10 +45,10 @@ Hybrid検索は標準ONで、BM25によるキーワード検索とベクトル�
 ベクトル検索の候補外にある `E02` などの識別子や日本語も既存の索引本文から検索します。
 Hybrid searchをOFFにするとベクトル検索を使います。検索設定の変更だけでは再embeddingは不要です。
 
-リランキングはRAGごとに **OFF / Jev / Gemini Decisions API** の1つを選びます。
+リランキングはRAGごとに **OFF / Jev / Gemini Decision 2** の1つを選びます。
 未選択・旧設定はOFFで、キーの登録だけではONになりません。RAG Search画面ではその検索だけ
 一時的に変更できます。GeminiはAI設定のnative Gemini接続の解除済みキーを使い、
-`gemini-decision-1` で採点します。JevはJev欄の直接キー、または明示的に選んだOpenRouterキーを使います。
+`gemini-decision-2` で採点します。JevはJev欄の直接キー、または明示的に選んだOpenRouterキーを使います。
 選択したサービスだけにクエリと候補の索引本文を送信し、追加のAPI利用料がかかります。
 
 直接Jevのキーは[TypeSafe公式コンソール](https://console.typesafe.ai/)で発行します。

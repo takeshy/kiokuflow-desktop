@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { defaultChatSettings } from "../llm/settings";
+import { defaultChatSettings, loadChatSettings } from "../llm/settings";
 import { chooseChatAdditions } from "../llm/chatRouting";
 import { parseWorkflowFile } from "./parser";
 import { executeWorkflow } from "./executor";
@@ -34,6 +34,37 @@ test.each([
   expect(run.variables).toMatchObject({ answer: expected, route });
   expect(call).toHaveBeenCalledTimes(1);
   expect(call).toHaveBeenCalledWith(expect.objectContaining({ url: "https://api.typesafe.ai/v1/systemone", body: expect.stringContaining('"state":"document"') }));
+});
+
+test("routing upgrades a saved Gemini Decision 1 selection", async () => {
+  const saved = loadChatSettings({ getItem: () => '{"decisionModel":"gemini-decision-1","chatRoutingEnabled":true}' });
+  expect(saved.decisionModel).toBe("gemini-decision-2");
+  const call = mockDecisions({ candidate_0: { type: "choice", choice: "true" } });
+  const candidate = { kind: "skill" as const, id: "notes", name: "Notes", description: "Organize notes" };
+  const selected = await chooseChatAdditions({ ...saved, provider: "gemini", apiKey: "gemini-key" },
+    [candidate], [], new AbortController().signal);
+  expect(selected).toEqual([candidate]);
+  expect(call).toHaveBeenCalledWith(expect.objectContaining({ body: expect.stringContaining('"model":"gemini-decision-2"') }));
+});
+
+test.each([
+  ["gemini-decision-1", 0],
+  ["gemini-decision-2", 1],
+] as const)("workflow model %s uses Gemini Decision 2 and accepts noul = %i", async (model, noul) => {
+  const call = mockDecisions({ decision: { type: "noul", noul } });
+  const nodes = [{ id: "judge", type: "decision", model, input: "document", prompt: "Relevant?",
+    decisionType: "noul", saveTo: "answer", trueNext: "end", falseNext: "end" }];
+  const workflow = parseWorkflowFile(JSON.stringify({ nodes }), "classify.workflow.yaml");
+  const run = await executeWorkflow(workflow, "classify.workflow.yaml", {
+    chatSettings: { ...settings, provider: "gemini", apiKey: "gemini-key" },
+  });
+  expect(run.status, run.error).toBe("completed");
+  expect(run.variables.answer).toBe(noul);
+  expect(call).toHaveBeenCalledWith(expect.objectContaining({
+    url: "https://generativelanguage.googleapis.com/v1beta/decisions",
+    headers: expect.objectContaining({ "x-goog-api-key": "gemini-key" }),
+    body: expect.stringContaining('"model":"gemini-decision-2"'),
+  }));
 });
 
 test("routing sends only visible context and adds only positively selected candidates", async () => {

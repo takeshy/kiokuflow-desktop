@@ -178,7 +178,9 @@ In AI settings, a provider's **Manual chat model ID** field accepts an exact API
 
 Antigravity chat requires an `agy` version with `--input-format stream-json`. **Verify CLI** checks protocol support and sends a short test message. If prompted to update, run `agy update` and verify again. When chat routing is off, a chat resumes Antigravity's own conversation and sends only the new message with the current instructions; the turn that starts a conversation sends the selected chat history. With chat routing on, each turn sends the selected chat history. Answering a turn with another provider, or a failed resumed turn, makes the next Antigravity turn start a new conversation from the full history. Earlier attachments use the same 16 MiB budget. If Google Search was enabled for a Gemini or Vertex AI turn, the earlier conversation is not sent, because Antigravity keeps its own transcripts. Text files travel inline. Other attachments are available to the CLI in a private temporary directory for that request. Which formats it can read depends on the CLI and model.
 
-Jev or Gemini Decisions can optionally add relevant skills, knowledge bundles and enabled MCP servers for individual messages. Routing is off by default. The workflow `decision` node supports boolean branches, numeric thresholds (`score` or `noul`), named choices and a batch of questions saved as JSON.
+Jev or Gemini Decision 2 can optionally add relevant skills, knowledge bundles and enabled MCP servers for individual messages. Routing is off by default. The workflow `decision` node supports boolean branches, numeric thresholds (`score` or `noul`), named choices and a batch of questions saved as JSON.
+
+Existing Gemini Decision 1 settings and workflows automatically use Gemini Decision 2. Thresholds stay unchanged. Check them against representative inputs because the [new model can assign different probabilities](https://aistudio.google.com/docs/decisions-api#calibration-migration).
 
 ## Live voice conversation
 
@@ -257,8 +259,8 @@ active provider profile. Existing API profiles need to be verified once after up
 
 Local RAG stays on disk. Hybrid search (BM25 + vector, fused with RRF) is ON
 by default and can be turned off. Each index has one Reranking selector:
-**OFF** (default, including unselected/old settings), **Jev**, or **Gemini Decisions
-API** (`gemini-decision-1`). Top K limits final results; relevance scores of 0–3
+**OFF** (default, including unselected/old settings), **Jev**, or **Gemini Decision 2**
+(`gemini-decision-2`). Top K limits final results. Relevance scores of 0–3
 are displayed separately from retrieval scores. Search until a match checks groups
 of 40, up to 1,000 candidates. BM25 matches (including combined hits) qualify at 1/3, and vector-only matches at 2/3. The minimum cosine similarity applies to vector candidates. Hybrid results display their RRF ranking score. Scoring failures return original
 results with a warning, and unscorable media keeps its retrieval position.

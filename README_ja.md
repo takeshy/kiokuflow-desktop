@@ -51,7 +51,9 @@ API モデル一覧にないモデルは **Manual chat model ID** で登録で�
 
 Antigravity のチャットには `--input-format stream-json` に対応した `agy` が必要です。**Verify CLI** は対応状況を確認し、短いテストメッセージを送信します。更新を案内された場合は `agy update` の後に再検証してください。チャットルーティングがオフのときは Antigravity 側の会話を再開し、新しいメッセージと現在の指示だけを送ります。会話を始めるターンでは、設定した件数の履歴を送ります。チャットルーティングがオンのときは、設定した件数の履歴を毎回送ります。途中で別のプロバイダが回答したときや、再開したターンが失敗したときは、次の Antigravity のターンで履歴全体から新しい会話を始めます。過去の添付には同じ 16 MiB の上限を適用します。Antigravity 自身も履歴を保存するため、Gemini・Vertex AI で Google 検索を有効にした会話では、それまでの会話を送りません。テキストは本文に含め、それ以外の添付はそのリクエスト専用の一時ディレクトリに展開します。読み取れる形式は CLI とモデルによって異なります。
 
-Jev または Gemini Decisions を有効にすると、手動選択を維持しながら、メッセージに応じてスキル、OKF、MCP を追加できます。自動選択は初期状態でオフです。Workflow の `decision` ノードは真偽値、数値のしきい値、選択肢ごとの分岐、複数の判定結果の JSON 保存に対応します。
+Jev または Gemini Decision 2 を有効にすると、手動選択を維持しながら、メッセージに応じてスキル、OKF、MCP を追加できます。自動選択は初期状態でオフです。Workflow の `decision` ノードは真偽値、数値のしきい値、選択肢ごとの分岐、複数の判定結果の JSON 保存に対応します。
+
+Gemini Decision 1 を指定した既存の設定やワークフローでも、自動的に Gemini Decision 2 を使います。しきい値はそのまま引き継ぎます。[モデルの変更で判定確率が変わる場合がある](https://aistudio.google.com/docs/decisions-api#calibration-migration)ため、普段の入力で意図した分岐になるか確認してください。
 
 ## できること
 
@@ -338,7 +340,7 @@ Partner Centerへ提出する前に、`build/windows/msix/AppxManifest.xml` の
 ## RAG検索
 
 Local RAGのhybrid検索（BM25＋ベクトル検索・RRF統合）は標準ONで、明示的にOFFにできます。
-リランキングはRAGごとに **OFF（標準・未選択時）／Jev／Gemini Decisions API** を選択します。
+リランキングはRAGごとに **OFF（標準・未選択時）／Jev／Gemini Decision 2** を選択します。
 GeminiはAI設定のnative Geminiキー、Jevは直接キーまたは明示的に選択したOpenRouterキーを使います。
 点数は0〜3、Top Kは最終件数です。「一致するまで検索」は40候補ずつ最大1,000候補を調べ、
 BM25で一致した候補（ベクトルとの両方を含む）は1/3点以上、ベクトルのみは2/3点以上で停止します。最小コサイン類似度はベクトル候補に適用し、ハイブリッド検索結果にはRRFスコアを表示します。採点失敗時は警告付きで元の結果を返し、採点できないメディアの順位を保持します。

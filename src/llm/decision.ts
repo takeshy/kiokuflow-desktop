@@ -1,9 +1,8 @@
 import { externalHTTPRequest } from "../lib/wailsBackend";
-import { getGeminiRerankAPIKey, getOpenRouterAPIKey, type ChatSettings } from "./settings";
+import { GEMINI_DECISION_MODEL, getGeminiRerankAPIKey, getOpenRouterAPIKey, isGeminiDecisionModel, type ChatSettings } from "./settings";
 
 // Contract: https://docs.typesafe.ai/api/system-one.md (named questions and typed answers).
 const GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions";
-const GEMINI_DECISION_MODEL = "gemini-decision-1";
 const OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions";
 const JEV_MODEL = "~typesafe/jev-latest";
 const TYPESAFE_DECISIONS_URL = "https://api.typesafe.ai/v1/systemone";
@@ -163,8 +162,9 @@ export async function requestDecisions(
 }
 
 export function decisionConfig(settings: ChatSettings, model: string = settings.decisionModel): DecisionRequestConfig {
-  if (model !== "jev" && model !== "gemini-decision-1") throw new Error("Unknown decision model: " + model);
-  const provider = model === "gemini-decision-1" ? "gemini" : settings.jevUseOpenRouter ? "openrouter" : "jev";
+  const gemini = isGeminiDecisionModel(model);
+  if (!gemini && model !== "jev") throw new Error("Unknown decision model: " + model);
+  const provider = gemini ? "gemini" : settings.jevUseOpenRouter ? "openrouter" : "jev";
   const apiKey = provider === "gemini" ? getGeminiRerankAPIKey(settings)
     : provider === "openrouter" ? getOpenRouterAPIKey(settings) : settings.jevApiKey;
   return { provider, apiKey, fetchImpl: async (url, init) => {
