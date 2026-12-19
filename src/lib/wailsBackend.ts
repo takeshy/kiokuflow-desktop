@@ -209,6 +209,7 @@ export interface ChatMessage {
   toolsUsed?: string[];
   /** Per-tool call arguments (query, path, …) shown in the tool chip tooltip. */
   toolDetails?: Record<string, string[]>;
+  ontologyCards?: import("../ontology/ontology-tools").OntologyCard[];
   skillsUsed?: string[];
   ragUsed?: boolean;
   /** Query the automatic RAG retrieval ran for this turn. */
@@ -537,6 +538,9 @@ interface WailsAppApi {
   ReadWorkspaceFileBase64: (path: string) => Promise<string>;
   ReadWorkspaceFile: (path: string) => Promise<LocalFileResult>;
   ReplaceWikiNote: (scope: string, base: string, path: string, before: string, after: string) => Promise<void>;
+  ListOntologyCandidates: (workspace: string, secretFolder: string) => Promise<Array<{ path: string; frontmatter?: string }>>;
+  ReadOntologyFile: (workspace: string, secretFolder: string, path: string) => Promise<string>;
+  SaveOntologyNote: (workspace: string, secretFolder: string, path: string, content: string, original: string | null) => Promise<void>;
   WriteLiveNote: (workspace: string, name: string, path: string, content: string, editorContent: string | null) => Promise<string>;
   ReadLiveWorkspaceTool: (workspace: string, name: string, argumentsJSON: string) => Promise<unknown>;
   WriteWorkspaceFile: (path: string, content: string) => Promise<void>;
@@ -990,6 +994,21 @@ export async function replaceWikiNote(scope: string, base: string, path: string,
   const api = appApi();
   if (!api) throw new Error("Wiki link updates require the desktop app.");
   await api.ReplaceWikiNote(scope, base, path, before, after);
+  return path;
+}
+
+export async function listOntologyCandidates(workspace: string, secretFolder: string) {
+  return await appApi()?.ListOntologyCandidates(workspace, secretFolder) ?? [];
+}
+
+export async function readOntologyContent(workspace: string, secretFolder: string, path: string) {
+  return await appApi()?.ReadOntologyFile(workspace, secretFolder, path) ?? null;
+}
+
+export async function writeOntologyNote(workspace: string, secretFolder: string, path: string, content: string, original: string | null) {
+  const api = appApi();
+  if (!api) throw new Error("Saving an ontology requires the desktop app.");
+  await api.SaveOntologyNote(workspace, secretFolder, path, content, original);
   return path;
 }
 

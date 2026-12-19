@@ -1,5 +1,12 @@
 import type { ChatMessage } from "../lib/wailsBackend";
 import type { CLIType } from "./settings";
+import type { OntologyRequest } from "../ontology/ontology-files";
+
+export interface ChatDraftRequest {
+  id: number;
+  text: string;
+  ontology?: OntologyRequest;
+}
 
 export interface ChatSession {
   id: string;

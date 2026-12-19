@@ -65,6 +65,7 @@ import {
   type EncryptionRememberDays,
 } from "./lib/rememberedEncryption";
 import { OkfSettingsCard } from "./okf/OkfSettingsCard";
+import type { ChatDraftRequest } from "./llm/chatHistory";
 import { FileTree } from "./components/FileTree";
 import { PluginHost } from "./plugins/PluginHost";
 import { createFileOpenHandler, fileOpenDirectory } from "./lib/fileOpenRequests";
@@ -1319,7 +1320,8 @@ export default function App() {
   const acknowledgeSpeechToggle = useCallback((id: number) => {
     setSpeechToggleRequest((current) => current === id ? null : current);
   }, []);
-  const [chatDraftRequest, setChatDraftRequest] = useState({ id: 0, text: "" });
+  const [chatDraftRequest, setChatDraftRequest] = useState<ChatDraftRequest>({ id: 0, text: "" });
+  const secretFolder = encryptionDirectory.trim().replace(/^\/+|\/+$/g, "") || "Secrets";
   const [pluginWidgetRequest, setPluginWidgetRequest] = useState<{
     id: number;
     type: string;
@@ -2576,6 +2578,14 @@ export default function App() {
               directoryBase={directoryBase}
               workspacePath={workspacePath}
               activeFile={activeChatFile?.file ?? null}
+              secretFolder={secretFolder}
+              onOntology={aiEnabled ? (path, action) => {
+                setChatDraftRequest(current => ({
+                  id: current.id + 1, text: "", ontology: { workspace: workspacePath, path, action },
+                }));
+                setChatViewOpen(true);
+                setChatOpenRequest(value => value + 1);
+              } : undefined}
               externalFocusPath={externalTreeFocusPath}
               onExternalDirectoryChange={async (nextBase, focusPath) => {
                 const selected = await setDirectoryBase(nextBase);
@@ -2854,11 +2864,7 @@ export default function App() {
                   externalEditorPath={externalEditorPath}
                   memoDirPath={memoDirPath}
                   memoSyncTimeline={memoSyncTimeline}
-                  encryptionDirectory={encryptionDirectory.trim().replace(
-                    /^\/+|\/+$/g,
-                    "",
-                  ) ||
-                    "Secrets"}
+                  encryptionDirectory={secretFolder}
                   secretManagerId={`workspace:${
                     workspaceState.activeWorkspaceId || "local"
                   }`}
@@ -2926,6 +2932,7 @@ export default function App() {
             speechToggleRequest={settingsOpen || !aiEnabled ? null : speechToggleRequest}
             onSpeechToggleHandled={acknowledgeSpeechToggle}
             chatDraftRequest={chatDraftRequest}
+            secretFolder={secretFolder}
             onChatDraftHandled={id => setChatDraftRequest(current => current.id === id ? { id, text: "" } : current)}
             collapsed={!chatViewOpen}
             settingsOpen={settingsOpen && settingsSection === "plugins"}

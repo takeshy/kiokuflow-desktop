@@ -115,10 +115,15 @@ import {
   discoverOkfBundles,
   fetchOkfDocument,
   getBuiltinOkfBundle,
+  okfOntologyPath,
   type OkfBundle,
   okfDocumentTool,
 } from "../okf/okf";
 import { OkfSelector } from "../okf/OkfSelector";
+import { useOntologyChat } from "../ontology/OntologyContext";
+import { OntologyCards } from "../ontology/OntologyResult";
+import { createOntologyContext, isOntologyCandidate, standaloneOntologyPrompt } from "../ontology/ontology-files";
+import { isOntologyToolName, ONTOLOGY_TOOLS, runOntologyTool } from "../ontology/ontology-tools";
 import {
   type ChatProvider,
   type ChatSettings,
@@ -144,7 +149,7 @@ import { proposedPendingFileContent } from "./pendingFileAction";
 import { resolveSlashCommand, skillsForSlashCommand } from "./slashCommands";
 import { extractChatHtmlDocument } from "./chatHtmlPreview";
 import { sanitizePreviewDocument } from "../lib/sanitizeHtml";
-import { newSession, openNewChat, sessionID, type ChatSession, type StoredChatHistory } from "./chatHistory";
+import { newSession, openNewChat, sessionID, type ChatDraftRequest, type ChatSession, type StoredChatHistory } from "./chatHistory";
 import {
   chatRagWarnings,
   formatRagSearchToolResult,
@@ -195,6 +200,9 @@ const toolNames: Record<string, string> = {
   web_search: "Web search",
   image_view: "View image",
   run_skill_workflow: "Skill workflow",
+  describe_ontology: "Describe ontology",
+  classify_with_ontology: "Classify with ontology",
+  validate_ontology: "Validate ontology",
   rag_search: "RAG search",
 };
 
@@ -530,6 +538,7 @@ export function ChatPanel({
   isDark,
   directoryBase,
   workspaceBase,
+  secretFolder,
   settings,
   onSettingsChange,
   activeFile,
@@ -549,7 +558,8 @@ export function ChatPanel({
   settings: ChatSettings;
   onSettingsChange: (settings: ChatSettings) => void;
   activeFile: { path: string; content: string; file?: FileRef } | null;
-  draftRequest?: { id: number; text: string };
+  draftRequest?: ChatDraftRequest;
+  secretFolder: string;
   onDraftHandled?: (id: number) => void;
   speechToggleRequest?: number | null;
   onSpeechToggleHandled?: (id: number) => void;
@@ -884,6 +894,28 @@ export function ChatPanel({
     setInput(draft);
     queueMicrotask(() => composerRef.current?.focus());
   }, [setActiveSkillPaths]);
+  const currentNote = activeFile?.file?.scope === "workspace" && isOntologyCandidate(activeFile.file.path, secretFolder)
+    ? { path: activeFile.file.path } : undefined;
+  const { chat: ontology, clear: clearOntologies, dialog: ontologyDialog } = useOntologyChat(
+    { base: workspaceBase, secretFolder }, activeSession?.id ?? "", currentNote,
+    note => {
+      const skillPath = `${builtinFolderPath("ontology")}/SKILL.md`;
+      setActiveSkillPaths(paths => paths.includes(skillPath) ? paths : [...paths, skillPath]);
+      const fromEditor = note && note.path === currentNote?.path ? activeFile : null;
+      const source = note ? [note.path, fromEditor?.content || note.content] : [];
+      if (fromEditor) setDismissedAutomaticPath(fromEditor.path);
+      setInput(previous => [previous, t("ontology.prompt"), ...source].filter(Boolean).join("\n\n"));
+      requestAnimationFrame(() => composerRef.current?.focus());
+    },
+    file => onOpenFile(fileRef("workspace", file.path)),
+  );
+  useEffect(() => {
+    const request = draftRequest?.ontology;
+    if (!request || handledDraftId.current === draftRequest.id || loadedHistoryScope !== workspaceBase) return;
+    handledDraftId.current = draftRequest.id;
+    onDraftHandled?.(draftRequest.id);
+    if (request.workspace === workspaceBase) void ontology.inspect({ path: request.path }, request.action);
+  }, [draftRequest, loadedHistoryScope, workspaceBase, ontology, onDraftHandled]);
   const askDesktopHelp = useCallback(() => {
     const builtin = getBuiltinOkfBundle();
     setActiveOkfBundleIds((ids) =>
@@ -1174,16 +1206,22 @@ export function ChatPanel({
     }
   }, [activeSession?.id]);
 
+  // The ontology tools read complete rules locally. Keep an open definition
+  // out of automatic attachments, while honoring explicit file attachments.
+  const activeOntology = !!currentNote && (
+    ontology.files.some(file => file.path === currentNote.path) ||
+    activeOkfBundleIds.some(id => okfOntologyPath(settings.okfRoot || "Knowledge", id) === currentNote.path)
+  );
   useEffect(() => {
     setAttachedFiles((current) => {
       const withoutAutomatic = current.filter((file) => !file.automatic);
       if (
-        !activeFile || forkAttachmentDraft || activeFileRetained || activeFile.path === dismissedAutomaticPath ||
+        !activeFile || activeOntology || forkAttachmentDraft || activeFileRetained || activeFile.path === dismissedAutomaticPath ||
         withoutAutomatic.some((file) => file.path === activeFile.path)
       ) return withoutAutomatic;
       return [...withoutAutomatic, { ...activeFile, automatic: true, workspacePdfReference }];
     });
-  }, [activeFile, workspacePdfReference, activeFileRetained, forkAttachmentDraft, dismissedAutomaticPath, activeSession?.id, loading]);
+  }, [activeFile, activeOntology, workspacePdfReference, activeFileRetained, forkAttachmentDraft, dismissedAutomaticPath, activeSession?.id, loading]);
 
   useEffect(() => {
     const scope = workspaceBase || "__session__";
@@ -1492,6 +1530,7 @@ export function ChatPanel({
   };
 
   const createChat = () => {
+    clearOntologies();
     const next = openNewChat({ sessions, activeSessionId: activeID });
     setSessions(next.sessions);
     setActiveID(next.activeSessionId);
@@ -1845,7 +1884,14 @@ export function ChatPanel({
       skillWorkflowsRef.current = collectSkillWorkflows(skillsAtSend);
       const knowledge = [...activeOkfBundleIds, ...okfBundles.filter(bundle => added("knowledge", bundle.id)).map(bundle => bundle.id)];
       activeOkfBundleIdsRef.current = knowledge;
-      const okfPrompt = await buildOkfSystemPrompt(settings.okfRoot || "Knowledge", knowledge);
+      const okfRoot = settings.okfRoot || "Knowledge";
+      const useOntology = supportsChatFunctions(settings) && !/(?:image|imagen)/i.test(modelAtSend) &&
+        (ontology.files.length > 0 || knowledge.length > 0 || skillsAtSend.some(skill =>
+          skill.folderPath === builtinFolderPath("ontology") || skill.folderPath === builtinFolderPath("okf-ontology")));
+      const ontologyContext = useOntology
+        ? createOntologyContext(ontology.workspace, ontology.files, okfRoot, knowledge, language)
+        : null;
+      const okfPrompt = await buildOkfSystemPrompt(okfRoot, knowledge, undefined, useOntology);
       const selectedMcpServers = slashMcpNames != null ? configuredMcpServers : resolveAgentPluginMcpServers(
         configuredMcpServers.map(server => added("server", server.id) ? { ...server, enabled: true } : server),
         skillsAtSend.map(skill => skill.skillFilePath), installs,
@@ -1954,7 +2000,7 @@ export function ChatPanel({
       const searchSources = new Map<string, {title: string; url: string}>();
       let searchCount = 0;
       let toolStreamId = streamId;
-      const unsubscribeMcp = externalSearch || mcpBindings.length || dynamicRagEnabled || outlineDocument
+      const unsubscribeMcp = externalSearch || mcpBindings.length || dynamicRagEnabled || outlineDocument || ontologyContext
         ? onChatToolRequest((request) => {
           if (request.streamId !== toolStreamId) return;
           if (externalSearch && request.name === webSearchTool.name) {
@@ -1967,6 +2013,21 @@ export function ChatPanel({
                 for (const { title, url } of response.results) searchSources.set(url, { title, url });
                 return resolveChatTool(request.requestId, response);
               }, error => resolveChatTool(request.requestId, undefined, String(error)));
+            return;
+          }
+          if (ontologyContext && isOntologyToolName(request.name)) {
+            void runOntologyTool(request.name, request.arguments, ontologyContext).then(result => {
+              if (request.name !== "describe_ontology" && !runController.signal.aborted) {
+                const { ontologyId } = request.arguments;
+                const card = { name: request.name, result, ontologyId: typeof ontologyId === "string" ? ontologyId : undefined };
+                updateSession(sessionIDAtSend, session => ({
+                  ...session,
+                  messages: session.messages.map(message => message.id === assistantMessageId
+                    ? { ...message, ontologyCards: [...(message.ontologyCards ?? []), card] } : message),
+                }));
+              }
+              return resolveChatTool(request.requestId, result);
+            }, error => resolveChatTool(request.requestId, { error: String(error) }));
             return;
           }
           if (request.name === pdfOutlineTool.name && outlineDocument) {
@@ -2102,6 +2163,7 @@ export function ChatPanel({
         ...skillWorkflowTool(skillsAtSend),
         ...(dashboardSkillActive ? [getWorkflowSpecTool] : []),
         ...okfDocumentTool(knowledge),
+        ...(ontologyContext ? ONTOLOGY_TOOLS : []),
         ...(dynamicRagEnabled ? [ragSearchTool] : []),
         ...mcpBindings.map(({ name, description, parameters }) => ({
           name,
@@ -2135,6 +2197,7 @@ export function ChatPanel({
           settings.systemPrompt,
           buildSkillSystemPrompt(skillsAtSend),
           okfPrompt,
+          ontologyContext ? standaloneOntologyPrompt(ontology.files) : "",
           mcpResourceContext
             ? `MCP resource context:\n${mcpResourceContext}`
             : "",
@@ -2184,11 +2247,11 @@ export function ChatPanel({
         result = await chat(chatRequest);
       } catch (error) {
         const local = settings.modelProfiles.some(profile => profile.id === settings.selectedModelProfileId && profile.local);
-        if (!local || !dynamicRagEnabled || !String(error).includes("model rejected function calling:")) throw error;
+        if (!local || (!dynamicRagEnabled && !ontologyContext) || !String(error).includes("model rejected function calling:")) throw error;
         const context = await retrieveContext();
         runController.signal.throwIfAborted();
         result = await chat({ ...chatRequest, customTools: [], fileToolMode: "none", enableFileTools: false,
-          systemPrompt: [settings.systemPrompt, buildSkillSystemPrompt(skillsAtSend), okfPrompt, context,
+          systemPrompt: [settings.systemPrompt, buildSkillSystemPrompt(skillsAtSend), await buildOkfSystemPrompt(okfRoot, knowledge), context,
             "Answer from the supplied context. This model does not support function calling.",
             settings.speech.autoReadAloud ? buildReadAloudSystemPrompt() : "", ...skillsAtSend.map(skill => skill.systemPrompt),
             localDatePrompt].filter(Boolean).join("\n\n"),
@@ -2317,7 +2380,7 @@ export function ChatPanel({
             cliSessionIds: resumeSent ? {} : session.cliSessionIds,
             messages: session.messages.filter((message) =>
               message.id !== assistantMessageId || !!message.content ||
-              !!message.thinking || !!message.toolsUsed?.length || !!message.mcpImages?.length
+              !!message.thinking || !!message.toolsUsed?.length || !!message.mcpImages?.length || !!message.ontologyCards?.length
             ),
           }),
         );
@@ -2707,6 +2770,8 @@ export function ChatPanel({
                 </div>
               )
               : null}
+            {message.role === "assistant" && !!message.ontologyCards?.length &&
+              <OntologyCards cards={message.ontologyCards} chat={ontology} />}
             {message.role === "assistant"
               ? extractChatHtmlDocument(message.content)
                 ? (
@@ -3024,6 +3089,7 @@ export function ChatPanel({
           </div>
         )}
         <OkfSelector
+          chat={ontology}
           bundles={okfBundles}
           activeIds={activeOkfBundleIds.filter((id) =>
             okfBundles.some((bundle) => bundle.id === id)
@@ -3725,6 +3791,7 @@ export function ChatPanel({
           </select>
         </div>
       </footer>
+      {ontologyDialog}
     </section>
   );
 }

@@ -406,6 +406,10 @@ func (a *App) TryCreateWorkspaceFile(path, content string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	return tryCreateTextFile(target, content)
+}
+
+func tryCreateTextFile(target, content string) (bool, error) {
 	if isBinaryFileName(filepath.Base(target)) {
 		return false, fmt.Errorf("refusing text write to binary file %q", filepath.Base(target))
 	}

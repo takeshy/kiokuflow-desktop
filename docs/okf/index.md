@@ -59,7 +59,7 @@ DashboardやWorkflow、pluginなどのアプリ資産を置く場所がWorkspace
 * [Local RAG](/features/local-rag.md) - ローカル文書の索引作成と意味検索。
 * [Agent SkillsとSlash commands](/features/agent-skills-commands.md) - 再利用可能な手順とコマンド。
 * [MCP serversとMCP Apps](/features/mcp-apps.md) - 外部ツールや対話UIをChat・Workflowへ接続。
-* [OKF知識ソース](/features/okf-knowledge.md) - curated knowledge bundleをChatへ追加する機能。
+* [OKF知識ソースとオントロジー](/features/okf-knowledge.md) - 知識バンドルの選択、単独ノートや OKF のルール判定、会員割引のテスト例。
 * [Plugins](/features/plugins.md) - 権限宣言付き拡張機能の配置、インストール、更新。
 * [Discord bot](/features/discord-bot.md) - 設定済みAIをDiscordから利用する機能。
 * [Kakeratta連携](/features/kakeratta.md) - Kakerattaの外部エージェントとして依頼に回答し、Timelineを同期する機能。

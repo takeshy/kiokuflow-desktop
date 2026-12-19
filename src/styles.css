@@ -1,4 +1,5 @@
 @import "./pele.css";
+@import "./ontology/ontology.css";
 @import "highlight.js/styles/github.css" (prefers-color-scheme: light);
 @import "highlight.js/styles/github-dark.css" (prefers-color-scheme: dark);
 
@@ -1834,10 +1835,6 @@ body.resizing-side-pane * {
   font-size: 13px;
 }
 
-.chat-okf-selector > svg {
-  flex: none;
-}
-
 .chat-okf-selector > span {
   display: inline-flex;
   min-width: 0;
@@ -1870,10 +1867,10 @@ body.resizing-side-pane * {
 }
 
 .chat-okf-selector button.add {
-  width: 23px;
-  height: 23px;
-  border: 1px dashed var(--muted);
-  border-radius: 50%;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
 }
 
 .chat-okf-selector button.add:hover:not(:disabled) {
@@ -1885,10 +1882,13 @@ body.resizing-side-pane * {
   position: absolute;
   z-index: 24;
   bottom: calc(100% + 5px);
-  left: 18px;
+  left: 0;
   display: grid;
-  width: min(310px, calc(100vw - 52px));
-  max-height: 240px;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(360px, 100%);
+  max-height: min(50vh, 420px);
+  font-size: 12px;
+  color: var(--text);
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1899,10 +1899,9 @@ body.resizing-side-pane * {
 
 .chat-okf-menu header {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 7px;
+  align-items: center;
+  gap: 3px;
+  padding-bottom: 5px;
 }
 
 .chat-okf-menu header small,
@@ -1912,6 +1911,8 @@ body.resizing-side-pane * {
 
 .chat-okf-menu label {
   display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: flex-start;
   gap: 8px;
   border-radius: 5px;
@@ -1919,6 +1920,7 @@ body.resizing-side-pane * {
   cursor: pointer;
 }
 
+.chat-okf-menu button:hover,
 .chat-okf-menu label:hover {
   background: var(--panel-subtle);
 }
@@ -1928,6 +1930,7 @@ body.resizing-side-pane * {
 }
 .chat-okf-menu label span {
   display: grid;
+  flex: 1;
   min-width: 0;
   gap: 1px;
 }
@@ -9257,6 +9260,7 @@ body.resizing-side-pane * {
   padding: 7px 14px;
 }
 .file-tree-context-menu {
+  overflow: auto;
   position: fixed;
   z-index: 1800;
   min-width: 180px;

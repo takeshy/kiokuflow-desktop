@@ -13,6 +13,7 @@ const files = new Map<string, string>([
   ["Knowledge/product/index.md", "---\ntitle: Product Handbook\ntags:\n  * product\n---\nBundle overview."],
   ["Knowledge/product/concepts/widget.md", "---\ntitle: Widget\ntype: Concept\ndescription: The core object\ntags: object, core\n---\n# Widget\n\nA widget belongs to a project.\n\n- one\n- two"],
   ["Knowledge/product/concepts/index.md", "# Concepts"],
+  ["Knowledge/product/rule.md", "---\nsources:\n  - id: policy\n    resource: /policy.md\n    title: Policy\n    unrelated: ignore\n---\nDiscounts"],
   ["Knowledge/product/log.md", "Internal release history that must not be injected."],
   ["Knowledge/operations/index.md", "---\ntitle: Operations\ndescription: Public description\n---\nOperations overview."],
 ]);
@@ -142,6 +143,8 @@ test("fetchOkfDocument resolves built-in and external documents on demand", asyn
     // Leading slashes (as they'd appear in Markdown links) are tolerated.
     const withSlash = await fetchOkfDocument("Knowledge", "product", "/concepts/widget.md", ["product"]);
     assertEquals(withSlash?.title, "Widget");
+    const rule = await fetchOkfDocument("Knowledge", "product", "rule.md", ["product"]);
+    assertEquals(rule?.sources, [{ id: "policy", resource: "/policy.md", title: "Policy" }]);
 
     // log.md is never servable, even by explicit path.
     assertEquals(await fetchOkfDocument("Knowledge", "product", "log.md", ["product"]), null);

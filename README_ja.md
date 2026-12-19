@@ -57,6 +57,7 @@ Gemini Decision 1 を指定した既存の設定やワークフローでも、�
 
 ## できること
 
+- **ルールを端末内で判定する。** チャットの「知識 ＋」から「会員割引のサンプルを試す」→「ローカルで判定」を選ぶと、モデルや API キーなしで 5 件のテストを試せます。[単独のオントロジーノート](docs/examples/member-discount-ja.md)や、`index.md` と同じ場所に `ontology.md` を置いた OKF バンドルを選択できます。ツール対応モデルなら、判定理由や不足情報をチャットで確認できます。下書きには `/ontology` または `/okf-ontology` を使い、内容を確認してから保存します。
 - **普段使いのMarkdownアプリにする。**
   `.md`へ関連付け、ExplorerやFinderからすぐ開き、Preview、WYSIWYG、Rawを切り替えて編集できます。**全文コピー**で、フロントマターや未保存の編集を含む Markdown 原文をコピーできます。
 - **書いた場所を忘れたメモを意味で探す。** Markdown、HTML、text、PDF、対応mediaをLocal

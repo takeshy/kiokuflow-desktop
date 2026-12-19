@@ -11,19 +11,18 @@ export interface OkfBundle {
   name: string;
   description?: string;
   builtin?: boolean;
+  hasOntology?: boolean;
 }
 
-interface OkfDocument {
-  path: string;
-  title: string;
+interface OkfDocument extends OkfDocumentContent {
   description: string;
-  body: string;
 }
 
 export interface OkfDocumentContent {
   path: string;
   title: string;
   body: string;
+  sources?: Array<{ id: string; title: string; resource: string }>;
 }
 
 // External bundles are arbitrary user-provided Markdown, not reviewed with the
@@ -45,7 +44,7 @@ function normalizePath(path: string): string {
   return path.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
 }
 
-function parseFrontmatter(content: string): {
+export function parseFrontmatter(content: string): {
   frontmatter: Record<string, unknown>;
   body: string;
 } {
@@ -99,6 +98,22 @@ function isIndexFile(path: string): boolean {
     path.toLowerCase().endsWith("/index.md");
 }
 
+export const ONTOLOGY_QUERY_GUIDE =
+  "For each relevant ontology, call describe_ontology first, then classify_with_ontology with separate facts using only that ontology's names. " +
+  "Use short ASCII individual IDs. Omit closed for data properties. Set individuals and concepts to the targets of the question. " +
+  "Never assert the answer in types. Report the status of the requested individual and concept, cite its sources, and ask for missing facts if unknown. Unknown is distinct from refuted.";
+
+function hasOntology(paths: string[], bundleId: string) {
+  return paths.some(path => dirOf(path) === bundleId && /(^|\/)ontology\.md$/i.test(path));
+}
+
+export function okfOntologyPath(root: string, bundleId: string): string | null {
+  const base = normalizePath(root);
+  if (!base || bundleId === BUILTIN_OKF_BUNDLE_ID || normalizePath(bundleId) !== bundleId ||
+      [base, ...(bundleId ? [bundleId] : [])].some(path => path.split("/").some(part => !part || part.startsWith(".") || part.includes(":")))) return null;
+  return [base, bundleId, "ontology.md"].filter(Boolean).join("/");
+}
+
 function isLogFile(path: string): boolean {
   return path.toLowerCase() === "log.md" ||
     path.toLowerCase().endsWith("/log.md");
@@ -125,7 +140,7 @@ export async function discoverOkfBundles(root: string): Promise<OkfBundle[]> {
       name = asString(frontmatter.title) || name;
       description = (asString(frontmatter.description) || name).slice(0, 500);
     }
-    return { id, name, description };
+    return { id, name, description, ...(hasOntology(paths, id) ? { hasOntology: true } : {}) };
   }));
   return bundles.sort((left, right) => left.name.localeCompare(right.name));
 }
@@ -134,8 +149,18 @@ async function toDocument(root: string, path: string): Promise<OkfDocument | nul
   const file = await readWorkspaceFile(`${normalizePath(root)}/${path}`);
   if (!file) return null;
   const { frontmatter, body } = parseFrontmatter(file.content);
+  // Preserve citation metadata used by the OKF ontology skill without
+  // forwarding unrelated fields or an unbounded YAML object to the model.
+  const sources = Array.isArray(frontmatter.sources)
+    ? frontmatter.sources.slice(0, 50).map(source => ({
+      id: asString(source?.id).slice(0, 120),
+      title: asString(source?.title).slice(0, 300),
+      resource: asString(source?.resource).slice(0, 500),
+    })).filter(source => source.id || source.resource)
+    : [];
   return {
     path,
+    ...(sources.length ? { sources } : {}),
     title: asString(frontmatter.title) || path.replace(/\.md$/i, ""),
     description: asString(frontmatter.description),
     // Preserve Markdown structure (headings, lists, tables, code blocks) —
@@ -197,13 +222,14 @@ export async function fetchOkfDocument(
   if (!normalizedRoot) return null;
   const fullPath = bundleId ? `${normalizePath(bundleId)}/${cleanPath}` : cleanPath;
   const doc = await toDocument(normalizedRoot, fullPath);
-  return doc ? { path: doc.path, title: doc.title, body: doc.body } : null;
+  return doc ? { path: doc.path, title: doc.title, body: doc.body, ...(doc.sources ? { sources: doc.sources } : {}) } : null;
 }
 
 export async function buildOkfSystemPrompt(
   root: string,
   selectedBundleIds: string[],
   builtinLoader = loadBuiltinOkfDocuments,
+  ontologyTools = false,
 ): Promise<string> {
   if (selectedBundleIds.length === 0) return "";
   const sections: string[] = [];
@@ -223,7 +249,10 @@ export async function buildOkfSystemPrompt(
       const index = await toDocument(normalizedRoot, indexPath);
       if (!index) continue;
       const name = index.title || bundleId.split("/").pop() || rootBasename(normalizedRoot);
-      sections.push(formatIndexSection(bundleId, name, index));
+      const guide = ontologyTools && hasOntology(paths, bundleId)
+        ? "\n\nThis bundle has an ontology (ontology.md). Use bundleId=" + JSON.stringify(bundleId) + ". " + ONTOLOGY_QUERY_GUIDE
+        : "";
+      sections.push(formatIndexSection(bundleId, name, index) + guide);
     }
   }
   return sections.length ? `${OKF_PROMPT_INTRO}\n${sections.join("\n")}` : "";

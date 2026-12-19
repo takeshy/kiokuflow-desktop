@@ -35,10 +35,15 @@ test("skill prompt includes instructions, IDs and input variables", () => {
 });
 
 test("built-in agent skills include the Workspace skill families", () => {
-  assertEquals(getBuiltinSkillMetadata().map((skill) => skill.name), ["markdown", "json-canvas", "base", "dashboard", "skill-creator"]);
+  assertEquals(getBuiltinSkillMetadata().map((skill) => skill.name), ["markdown", "json-canvas", "base", "dashboard", "ontology", "okf-ontology", "skill-creator"]);
   const markdownSkill = loadBuiltinSkill("__builtin__/markdown");
   assertEquals(markdownSkill?.instructions.includes("Extended Markdown"), true);
   assertEquals((markdownSkill?.references.length ?? 0) > 0, true);
+  for (const id of ["ontology", "okf-ontology"]) {
+    const skill = loadBuiltinSkill("__builtin__/" + id)!;
+    assertEquals(skill.instructions.includes("validate_ontology"), true);
+    assertEquals(skill.references.some(reference => reference.includes("onto-schema/1")), true);
+  }
 });
 
 test("built-in skill guidance matches implemented format capabilities", () => {

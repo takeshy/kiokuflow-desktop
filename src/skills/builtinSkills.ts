@@ -7,6 +7,10 @@
  * incorporate Obsidian source code.
  */
 import type { WorkspaceSkill } from "./skills";
+import ontologySkill from "./ontology/SKILL.md?raw";
+import okfOntologySkill from "./okf-ontology/SKILL.md?raw";
+import ontologyFormat from "./ontology/format.md?raw";
+
 export const BUILTIN_SKILL_PREFIX = "__builtin__/";
 export interface BuiltinSkillDefinition {
   id: string;           // e.g. "markdown"
@@ -1158,6 +1162,20 @@ const ALL_BUILTIN_SKILLS: BuiltinSkillDefinition[] = [
   JSON_CANVAS,
   BASE,
   DASHBOARD,
+  {
+    id: "ontology",
+    name: "ontology",
+    description: "Draft, validate and test a standalone ontology from notes or natural-language rules.",
+    instructions: ontologySkill,
+    references: [ontologyFormat],
+  },
+  {
+    id: "okf-ontology",
+    name: "okf-ontology",
+    description: "Compile an OKF bundle’s rules into a tested ontology.md with citations.",
+    instructions: okfOntologySkill,
+    references: [ontologyFormat],
+  },
   {
     id: "skill-creator",
     name: "skill-creator",

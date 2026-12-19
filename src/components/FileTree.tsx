@@ -37,6 +37,7 @@ import { wikiEmbeds } from "../lib/wikiLinks";
 import { useI18n } from "../i18n/context";
 import { encryptWorkspaceFile } from "../lib/fileEncryption";
 import { isEncryptedFile } from "../lib/hybridEncryption";
+import { isOntologyCandidate, type OntologyAction } from "../ontology/ontology-files";
 import {
   absoluteFilesPath,
   defaultCreateDirectory,
@@ -432,6 +433,8 @@ function TreeRow({
 export function FileTree({
   directoryBase,
   workspacePath,
+  secretFolder,
+  onOntology,
   activeFile,
   externalFocusPath,
   onOpenFile,
@@ -443,6 +446,8 @@ export function FileTree({
 }: {
   directoryBase: string;
   workspacePath: string;
+  secretFolder: string;
+  onOntology?: (path: string, action: OntologyAction) => void;
   activeFile: FileRef | null;
   externalFocusPath: string;
   onOpenFile: (file: FileRef, created?: boolean) => void;
@@ -1752,7 +1757,12 @@ export function FileTree({
       {contextMenu && (
         <div
           className="file-tree-context-menu"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
+          style={{
+            left: contextMenu.x,
+            ...(contextMenu.y > window.innerHeight / 2
+              ? { bottom: window.innerHeight - contextMenu.y, maxHeight: contextMenu.y - 8 }
+              : { top: contextMenu.y, maxHeight: window.innerHeight - contextMenu.y - 8 }),
+          }}
           onPointerDown={(event) => event.stopPropagation()}
         >
           {pluginContextActions.map((action) => (
@@ -1810,6 +1820,17 @@ export function FileTree({
                 <FilePlus2 size={14} />
                 {tr("wiki.openNewWidget")}
               </button>
+              {onOntology && contextMenu.file.scope === "workspace" && isOntologyCandidate(contextMenu.file.path, secretFolder) && (
+                <details>
+                  <summary>{tr("ontology.files")}</summary>
+                  {(["test", "use", "generate"] as const).map(action => (
+                    <button key={action} type="button" onClick={() => {
+                      setContextMenu(null);
+                      onOntology(contextMenu.file.path, action);
+                    }}>{tr(`ontology.${action}`)}</button>
+                  ))}
+                </details>
+              )}
               {contextMenu.file.path.toLowerCase().endsWith(".encrypted")
                 ? (
                   <button

@@ -28,6 +28,7 @@ import { isFileRef } from "../lib/fileRef";
 import { chat, listPluginIDs } from "../lib/wailsBackend";
 import type { FileRef } from "../lib/fileRef";
 import { ChatPanel } from "../llm/ChatPanel";
+import type { ChatDraftRequest } from "../llm/chatHistory";
 import { RAGSearchPanel } from "../llm/RAGSearchPanel";
 import {
   type ChatSettings,
@@ -164,6 +165,7 @@ export function PluginHost({
   speechToggleRequest,
   onSpeechToggleHandled,
   chatDraftRequest,
+  secretFolder,
   onChatDraftHandled,
   collapsed,
   settingsOpen,
@@ -190,7 +192,8 @@ export function PluginHost({
   chatOpenRequest: number;
   speechToggleRequest: number | null;
   onSpeechToggleHandled: (id: number) => void;
-  chatDraftRequest: { id: number; text: string };
+  chatDraftRequest: ChatDraftRequest;
+  secretFolder: string;
   onChatDraftHandled: (id: number) => void;
   collapsed: boolean;
   settingsOpen: boolean;
@@ -930,6 +933,7 @@ export function PluginHost({
                     onSettingsChange={onChatSettingsChange}
                     activeFile={activeFile}
                     draftRequest={chatDraftRequest}
+                    secretFolder={secretFolder}
                     onDraftHandled={onChatDraftHandled}
                     speechToggleRequest={speechToggleRequest}
                     onSpeechToggleHandled={onSpeechToggleHandled}

@@ -14,6 +14,20 @@ The Decisions client is adapted from [obsidian-llm-hub-common](https://github.co
 
 MIT License, Copyright (c) 2025 Takeshi Morita (@takeshy)
 
+## Ontologies
+
+The ontology tools, skills, interface, translations and examples are adapted from kiokuflow, obsidian-llm-hub-common and obsidian-llm-hub.
+
+License: MIT — Copyright (c) 2026 takeshy and Copyright (c) 2025 Takeshi Morita(@takeshy)
+
+## onto-ts
+Copyright 2026 takeshi morita
+
+This product is a TypeScript port of Onto (Ruby), also licensed under the
+Apache License, Version 2.0.
+
+License: Apache License, Version 2.0
+
 ## kepano/obsidian-skills
 
 The documentation for GemiHub's built-in Markdown, Base, and Canvas Agent Skills is adapted from [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills).
@@ -143,7 +157,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 (In the golang.org/x/sys license, the third clause names "Google LLC" in place of "the copyright holder".)
 
-### Apache License 2.0 (pdf.js)
+### Apache License 2.0 (pdf.js and onto-ts)
 
 Apache License
                            Version 2.0, January 2004

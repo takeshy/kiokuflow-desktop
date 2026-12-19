@@ -61,6 +61,7 @@ Agent Skills, OKF bundles, and Plugins.
 
 ## What you can do
 
+- **Test rules locally.** Open **Knowledge + → Try the member discount example** in Chat to run five checks without a model or API key. Select standalone [ontology notes](docs/examples/member-discount.md) or an OKF bundle with `ontology.md` beside `index.md`. A tool-capable chat model can classify facts and explain missing information. Use `/ontology` or `/okf-ontology` to draft rules and review them before saving.
 - **Use it as your default Markdown app.** Associate `.md` files with kiokuflow-desktop,
   open them quickly from Explorer or Finder, and switch between Preview,
   WYSIWYG, and Raw editing. **Copy all** copies the current Markdown, including frontmatter and unsaved edits.

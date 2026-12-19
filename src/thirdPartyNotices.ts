@@ -12,6 +12,20 @@ GemiHub is built with Wails (https://wails.io/) (wailsapp/wails (https://github.
 
 License: MIT — Copyright (c) 2018-Present Lea Anthony
 
+Ontologies
+
+The ontology tools, skills, interface, translations and examples are adapted from kiokuflow, obsidian-llm-hub-common and obsidian-llm-hub.
+
+License: MIT — Copyright (c) 2026 takeshy and Copyright (c) 2025 Takeshi Morita(@takeshy)
+
+onto-ts
+Copyright 2026 takeshi morita
+
+This product is a TypeScript port of Onto (Ruby), also licensed under the
+Apache License, Version 2.0.
+
+License: Apache License, Version 2.0
+
 kepano/obsidian-skills
 
 The documentation for GemiHub's built-in Markdown, Base, and Canvas Agent Skills is adapted from kepano/obsidian-skills (https://github.com/kepano/obsidian-skills).
