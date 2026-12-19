@@ -1,6 +1,8 @@
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
+import { OPS } from "pdfjs-dist";
 import { TextLayerBuilder } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { PdfPageLayout } from "../lib/pdfPageLayout";
+import { alignPdfText, createTextMeasure, fitTextWidths, needsGlyphWidths } from "../lib/pdfTextLayout";
 import type { PdfPosition, PdfReadingPosition } from "../lib/pdfReadingPosition";
 
 interface Slot {
@@ -236,17 +238,45 @@ export class PdfPageWindow {
       8192 / Math.max(viewport.width, viewport.height));
     slot.canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
     slot.canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
+    const sx = slot.canvas.width / viewport.width;
+    const sy = slot.canvas.height / viewport.height;
     slot.renderTask = page.render({
       canvas: slot.canvas, viewport,
-      transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0],
+      transform: [sx, 0, 0, sy, 0, 0],
     });
     await slot.renderTask.promise;
     if (this.slots.get(number) !== slot) return;
-    slot.text = new TextLayerBuilder({ pdfPage: page });
+
+    let content = await page.getTextContent({ includeMarkedContent: true, disableNormalization: true });
+    if (this.slots.get(number) !== slot) return;
+    if (needsGlyphWidths(content)) {
+      const ops = await page.getOperatorList().catch(() => null);
+      if (this.slots.get(number) !== slot) return;
+      const ctx = document.createElement("canvas").getContext("2d");
+      if (ops && ctx) content = alignPdfText(content, ops, OPS.showText, createTextMeasure(ctx));
+    }
+
+    // Keep the builder's native selection and copy handlers. Supply adjusted
+    // text only to this layer, leaving the shared page untouched for search.
+    const textPage: PDFPageProxy = Object.create(page);
+    textPage.streamTextContent = () => new ReadableStream({
+      start(controller) {
+        controller.enqueue(content);
+        controller.close();
+      },
+    });
+    slot.text = new TextLayerBuilder({ pdfPage: textPage });
     await slot.text.render({ viewport, images: undefined! });
     if (this.slots.get(number) !== slot) return;
-    slot.wrapper.append(slot.text.div);
-    this.rendered(number, slot.text.div);
+    // PDF.js rounds its layer down to whole CSS pixels. The canvas fills
+    // the fractional viewport, with page rotation applied after sizing.
+    const layer = slot.text.div;
+    const sideways = viewport.rotation % 180 !== 0;
+    layer.style.width = `${sideways ? viewport.height : viewport.width}px`;
+    layer.style.height = `${sideways ? viewport.width : viewport.height}px`;
+    slot.wrapper.append(layer);
+    fitTextWidths(content, layer, viewport.scale * viewport.userUnit);
+    this.rendered(number, layer);
   }
 
   destroy() {
