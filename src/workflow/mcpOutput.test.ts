@@ -18,7 +18,12 @@ test.each(["exported", ""])("an HTTP MCP node passes images and saves linked fil
   ];
   const calls: string[] = [];
   const write = async (path: string, data: string) => { writes.push([path, data]); };
-  vi.stubGlobal("window", { go: { main: { App: {
+  const refreshes: string[][] = [];
+  const events = new EventTarget();
+  events.addEventListener("llm-hub:file-tree-refresh", event => {
+    refreshes.push((event as CustomEvent).detail.writtenPaths);
+  });
+  vi.stubGlobal("window", Object.assign(events, { go: { main: { App: {
     WorkflowHTTPRequest: async (req: { url: string; method: string; body?: string; headers: Record<string, string> }) => {
       expect(req.url).toBe("https://mcp.test");
       const rpc = req.body ? JSON.parse(req.body) : {};
@@ -30,7 +35,7 @@ test.each(["exported", ""])("an HTTP MCP node passes images and saves linked fil
     },
     ReadWorkspaceFile: async () => null, WriteWorkspaceFile: write, WriteWorkspaceBinaryFile: write,
     Chat: async (request: ChatRequest) => { received.push(request); return { content: "done" }; },
-  } } } });
+  } } } }));
   try {
     const path = "export.workflow.yaml";
     const run = await executeWorkflow(parseWorkflowFile(`name: export
@@ -61,6 +66,7 @@ nodes:
       { name: "mcp-image-2.jpg", mimeType: "image/jpeg", data: "anBn" },
     ]);
     expect(writes).toEqual([["Exports/mcp-file-1.png","cG5n"],["Exports/mcp-file-2.jpg","anBn"],["Exports/schema.json","{}"],["Exports/report.pdf","cGRm"]]);
+    expect(refreshes).toEqual([writes.map(([path]) => path)]);
     expect(JSON.parse(String(run.variables.saved))).toEqual(writes.map(([path]) => path));
     expect(calls).toEqual(["initialize", "notifications/initialized", "tools/call", "resources/read", "DELETE"]);
     expect(inlineMcpImages({ content })).toEqual(content.slice(1,3).map(({mimeType,data})=>({mimeType,data})));

@@ -6,6 +6,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -26,6 +27,7 @@ import {
   SquarePen,
   X,
 } from "lucide-react";
+import { selectionMenuTop } from "./selectionMenuTop";
 import { useI18n } from "../i18n/context";
 import { WikiEmbed, WikiMarkdown } from "../components/WikiMarkdown";
 import { useWikiInput } from "../components/useWikiInput";
@@ -308,6 +310,7 @@ interface ResolvedGroup {
 }
 
 interface SelectionPopup {
+  selectionBounds?: Pick<DOMRect, "top" | "bottom">;
   x: number;
   y: number;
   draft: MemoDraft;
@@ -1454,6 +1457,63 @@ export function FileWidgetBody({
   const memoConfigured = Boolean(memoDirPath && filePath && hasWailsBackend());
   const selectionActionsAvailable = memoConfigured || aiAvailable;
 
+  const touchPreview = selectionActionsAvailable && kind === "markdown" && markdownMode === "preview";
+  const previewTouch = useRef(false);
+  const previewDragging = useRef(false);
+  const previewMenuTimer = useRef(0);
+  const selectionMenuRef = useRef<HTMLDivElement>(null);
+
+  // Native handle drags sometimes report only selectionchange. Remove the menu
+  // immediately so it cannot become the drag target, then wait for a stable range.
+  const schedulePreviewMenu = useCallback(() => {
+    window.clearTimeout(previewMenuTimer.current);
+    setSelPopup(null);
+    const selection = window.getSelection();
+    const root = previewRootRef.current;
+    if (!selection || selection.isCollapsed || !root?.contains(selection.anchorNode) ||
+      !root.contains(selection.focusNode)) return false;
+    if (previewDragging.current) return true;
+    previewMenuTimer.current = window.setTimeout(() => {
+      const draft = buildSelectionDraft(window);
+      const wrap = contentWrapRef.current?.getBoundingClientRect();
+      const current = window.getSelection();
+      if (!draft || !wrap || !current?.rangeCount) return;
+      const rect = current.getRangeAt(0).getBoundingClientRect();
+      if (!rect.width && !rect.height) return;
+      const top = rect.top - wrap.top;
+      setSelPopup({
+        x: rect.left + rect.width / 2 - wrap.left,
+        y: top,
+        selectionBounds: { top, bottom: rect.bottom - wrap.top },
+        draft,
+      });
+    }, 180);
+    return true;
+  }, [buildSelectionDraft]);
+
+  useEffect(() => {
+    if (!touchPreview) return;
+    const changed = () => {
+      if (previewTouch.current) schedulePreviewMenu();
+    };
+    document.addEventListener("selectionchange", changed);
+    return () => {
+      document.removeEventListener("selectionchange", changed);
+      window.clearTimeout(previewMenuTimer.current);
+      previewTouch.current = previewDragging.current = false;
+    };
+  }, [touchPreview, viewPositionKey, schedulePreviewMenu]);
+
+  // The dashboard widget clips its children, so use its local coordinates.
+  useLayoutEffect(() => {
+    const menu = selectionMenuRef.current;
+    const wrap = contentWrapRef.current;
+    if (!selPopup?.selectionBounds || !menu || !wrap) return;
+    const { width, height } = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(0, Math.min(selPopup.x - width / 2, wrap.clientWidth - width))}px`;
+    menu.style.top = `${selectionMenuTop(selPopup.selectionBounds, height, wrap.clientHeight)}px`;
+  }, [selPopup, memoConfigured, aiAvailable]);
+
   useEffect(() => {
     if (!selPopup) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2074,6 +2134,23 @@ export function FileWidgetBody({
           )}
           <div
             ref={previewRootRef}
+            onPointerDown={touchPreview ? event => {
+              previewTouch.current = event.pointerType === "touch";
+              window.clearTimeout(previewMenuTimer.current);
+            } : undefined}
+            onTouchStart={touchPreview ? () => {
+              previewTouch.current = previewDragging.current = true;
+              window.clearTimeout(previewMenuTimer.current);
+              setSelPopup(null);
+            } : undefined}
+            onTouchEnd={touchPreview ? event => {
+              previewDragging.current = event.touches.length > 0;
+              schedulePreviewMenu();
+            } : undefined}
+            onTouchCancel={touchPreview ? () => {
+              previewDragging.current = false;
+              schedulePreviewMenu();
+            } : undefined}
             className="dashboard-scaled-preview"
             style={{
               fontSize: `${viewFontScale}%`,
@@ -2229,6 +2306,10 @@ export function FileWidgetBody({
         className="file-widget-content"
         onContextMenu={interactive && selectionActionsAvailable
           ? (event) => {
+            if (touchPreview && previewTouch.current) {
+              if (schedulePreviewMenu()) event.preventDefault();
+              return;
+            }
             if (
               handleSelectionContextMenu(
                 event.clientX,
@@ -2388,6 +2469,7 @@ export function FileWidgetBody({
 
         {selPopup && selectionActionsAvailable && (
           <div
+            ref={selectionMenuRef}
             className="memo-context-menu"
             style={{ left: selPopup.x, top: selPopup.y }}
             onMouseDown={(event) => {

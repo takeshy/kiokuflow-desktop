@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, Code2, Columns3, Edit3, Eye, FilePlus, Home, LayoutDashboard, Plus, Redo2, Rows3, Undo2, X } from "lucide-react";
+import { ChevronDown, Code2, Columns3, Eye, FilePlus, Home, LayoutDashboard, Plus, Redo2, Rows3, Undo2, X } from "lucide-react";
 import type { DashboardFileEntry } from "./types";
 import type { EqualizeLayoutDirection } from "../App";
+import { useI18n } from "../i18n/context";
 import { SINGLE_DASHBOARD } from "./dashboardSession";
 
 function dashboardName(path: string): string {
@@ -62,6 +63,7 @@ export function DashboardToolbar({ renaming, singleMode, dashboardChoiceRequest,
   onAddWidget: () => void;
   onToggleRaw: () => void;
 }) {
+  const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const [choiceOpen, setChoiceOpen] = useState(false);
   const [choiceBusy, setChoiceBusy] = useState(false);
@@ -92,7 +94,16 @@ export function DashboardToolbar({ renaming, singleMode, dashboardChoiceRequest,
   return <>
     <div className="dashboard-native-toolbar">
       <div className="dashboard-native-title" ref={menuRef}>
-        <LayoutDashboard size={14} />
+        <button
+          type="button"
+          className="dashboard-rename"
+          title={t("dashboard.rename")}
+          aria-label={t("dashboard.rename")}
+          disabled={!activePath || singleMode || renaming}
+          onClick={() => { setMenuOpen(false); setDialog("rename"); }}
+        >
+          <LayoutDashboard size={14} />
+        </button>
         <button type="button" onClick={() => setMenuOpen((value) => !value)}>{dashboardName(activePath)}<ChevronDown size={12} /></button>
         {isHome && <Home size={11} className="home" />}
         {menuOpen && <div className="dashboard-switcher"><div><button type="button" className={singleMode ? "active" : ""} onClick={() => { setMenuOpen(false); onSelect(SINGLE_DASHBOARD); }}>single</button>{files.map((file) => <button type="button" key={file.path} className={file.path === activePath ? "active" : ""} onClick={() => { setMenuOpen(false); onSelect(file.path); }}>{file.path === homePath && <Home size={12} />}<span>{file.name || dashboardName(file.path)}</span></button>)}</div><button type="button" className="create" onClick={() => { setMenuOpen(false); setDialog("create"); }}><FilePlus size={14} />New Dashboard</button></div>}
@@ -104,7 +115,6 @@ export function DashboardToolbar({ renaming, singleMode, dashboardChoiceRequest,
         <button type="button" className={activeLayoutDirection === "vertical" ? "active" : ""} aria-pressed={activeLayoutDirection === "vertical"} onClick={() => onLayoutDirection("vertical")} title="Align vertically"><Rows3 size={14} /></button>
         <button type="button" className="add" onClick={onAddWidget}><Plus size={14} /><span>Add Widget</span></button>
         <span />
-        <button type="button" onClick={() => setDialog("rename")} disabled={!activePath || singleMode || renaming} title="Rename Dashboard"><Edit3 size={13} /></button>
         <button type="button" className="danger" onClick={onDelete} disabled={!activePath || singleMode || renaming} title="Delete Dashboard"><X size={13} /></button>
         {!isHome && <button type="button" onClick={onSetHome} disabled={!activePath || singleMode} title="Set as Home"><Home size={13} /></button>}
         <button type="button" className={rawMode ? "active" : ""} onClick={onToggleRaw} disabled={!activePath || singleMode} title={rawMode ? "Show Dashboard" : "Edit YAML"}>{rawMode ? <Eye size={14} /> : <Code2 size={14} />}</button>
@@ -128,6 +138,6 @@ export function DashboardToolbar({ renaming, singleMode, dashboardChoiceRequest,
       </section>
     </div>}
     {dialog === "create" && <NameDialog title="New Dashboard" initialValue="" action="Create" onClose={() => setDialog(null)} onSubmit={onCreate} />}
-    {dialog === "rename" && <NameDialog title="Rename Dashboard" initialValue={dashboardName(activePath)} action="Rename" onClose={() => setDialog(null)} onSubmit={onRename} />}
+    {dialog === "rename" && <NameDialog title={t("dashboard.rename")} initialValue={dashboardName(activePath)} action="Rename" onClose={() => setDialog(null)} onSubmit={onRename} />}
   </>;
 }

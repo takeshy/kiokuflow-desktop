@@ -58,13 +58,7 @@ export function OkfSelector({ bundles, activeIds, disabled, onToggle, onRefresh,
   };
 
   return <div className="chat-okf-selector" ref={ref}>
-    <button type="button" className="add" disabled={disabled} aria-expanded={open}
-      onClick={() => {
-        if (!open) { setQuery(""); setGroup("all"); onRefresh(); }
-        setOpen(!open);
-      }}>
-      <BookOpen size={14} />{t("ontology.knowledge")}<Plus size={14} />
-    </button>
+    <BookOpen size={14} aria-hidden="true" />
     {bundles.filter(b => activeIds.includes(b.id)).map(bundle => (
       <span key={bundle.id} title={bundle.id || "(root)"}>
         {bundle.hasOntology && <Network size={12} />}
@@ -79,6 +73,14 @@ export function OkfSelector({ bundles, activeIds, disabled, onToggle, onRefresh,
         <button type="button" aria-label={t("ontology.remove")} disabled={disabled} onClick={() => chat.remove(file)}><X size={12} /></button>
       </span>
     ))}
+    <button type="button" className="add" disabled={disabled} aria-expanded={open}
+      title={t("ontology.knowledge")} aria-label={t("ontology.knowledge")}
+      onClick={() => {
+        if (!open) { setQuery(""); setGroup("all"); onRefresh(); }
+        setOpen(!open);
+      }}>
+      <Plus size={12} />
+    </button>
     {chat.error && <div role="alert" className="ontology-issue">{chat.error}</div>}
     {open && <div className="chat-okf-menu">
       <header>

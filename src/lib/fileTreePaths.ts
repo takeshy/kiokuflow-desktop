@@ -29,6 +29,17 @@ export function scopedTreeRef(scope: FileTreeScope, path: string): FileRef {
   return fileRef(scope, path);
 }
 
+/** A context click on a folder or outside the selection affects just that row. */
+export function treeTrashTargets(
+  clicked: FileRef,
+  isDirectory: boolean,
+  selection: FileRef[],
+): FileRef[] {
+  if (isDirectory) return [clicked];
+  const group = selection.filter(file => file.scope === clicked.scope);
+  return group.some(file => file.path === clicked.path) ? group : [clicked];
+}
+
 export function absoluteFilesPath(base: string, relative: string): string {
   const normalizedBase = base.replace(/[\\/]+$/, "");
   const normalizedRelative = relative.replace(/^\.\/?/, "");
@@ -115,6 +126,20 @@ export function findTreeNode(
     const child = findTreeNode(node.children ?? [], path);
     if (child) return child;
   }
+}
+
+export function newWorkspaceFolders(nodes: FileTreeNode[], writtenPaths: string[]): string[] {
+  const folders = new Set<string>();
+  for (const path of writtenPaths) {
+    const normalized = normalizedTreePath(path);
+    if (!normalized.includes("/") || findTreeNode(nodes, normalized)) continue;
+    let parent = "";
+    for (const part of normalized.split("/").slice(0, -1)) {
+      parent = parent ? `${parent}/${part}` : part;
+      folders.add(`workspace:${parent}`);
+    }
+  }
+  return [...folders];
 }
 
 export function treeMoveIssue(

@@ -1,3 +1,4 @@
+import { refreshWorkspaceTree } from "../../lib/fileTreeEvents";
 import {
   getWorkspaceState,
   readLiveWorkspaceTool, writeLiveNote,
@@ -110,7 +111,7 @@ export function createLiveWorkspaceRunner({
         signal.throwIfAborted();
         return writeLiveNote(workspace, name, path, payload, expected);
       });
-      window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
+      refreshWorkspaceTree(updating ? [] : [saved]);
       return { success: true, path: saved };
     }
     if (name === RAG_SEARCH_TOOL_NAME) {

@@ -50,7 +50,6 @@ import { openWorkspacePdf, pdfOutline, pdfOutlineTool } from "./openPdfOutline";
 import { attachedActiveFile, chatMessageForRequest, cliPrintMessageForRequest, hasGoogleSearchHistory, limitReplayedAttachments } from "./chatFileContext";
 import { speechShortcutLabel } from "./speechShortcut";
 import {
-  applyPendingFileAction,
   cancelChat,
   chat,
   type ChatAttachedFile,
@@ -141,6 +140,7 @@ import {
   selectConfiguredModel,
   selectedModelOptionKey,
 } from "./settings";
+import { applyFileActionAndRefresh, refreshWorkspaceTree } from "../lib/fileTreeEvents";
 import { type FileRef, fileRef, fileRefFromBackendPath } from "../lib/fileRef";
 import { type GroundingSource, groundingSourceLabel } from "./grounding";
 import type { PluginSlashCommand } from "../plugins/types";
@@ -818,6 +818,7 @@ export function ChatPanel({
         }\n\n${message.content.trim()}`
       ).join("\n\n");
       await writeWorkspaceFile(path, content);
+      refreshWorkspaceTree([path]);
       savedNotePathsRef.current.set(activeSession.id, path);
       setSaveNoteState("saved");
       window.setTimeout(() => setSaveNoteState("idle"), 3000);
@@ -2508,10 +2509,9 @@ export function ChatPanel({
     if (!pending) return;
     setLoading(true);
     try {
-      await applyPendingFileAction(pending);
+      await applyFileActionAndRefresh(pending);
       const applied = pending;
       setPending(null);
-      window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
       window.dispatchEvent(
         new CustomEvent("llm-hub:file-content-changed", {
           detail: { path: applied.path, newPath: applied.newPath },

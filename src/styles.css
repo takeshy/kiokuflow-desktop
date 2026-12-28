@@ -1866,11 +1866,17 @@ body.resizing-side-pane * {
   opacity: 0.5;
 }
 
+.chat-okf-selector > svg,
 .chat-okf-selector button.add {
-  gap: 4px;
-  padding: 3px 6px;
-  border: 1px dashed var(--border);
-  border-radius: 6px;
+  flex: none;
+}
+
+.chat-okf-selector button.add {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px dashed var(--muted);
+  border-radius: 50%;
 }
 
 .chat-okf-selector button.add:hover:not(:disabled) {
@@ -7134,7 +7140,20 @@ body.resizing-side-pane * {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dashboard-native-title > button:hover {
+.dashboard-native-title > .dashboard-rename {
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  border-radius: 6px;
+}
+.dashboard-rename:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.dashboard-native-title > .dashboard-rename:hover:not(:disabled) {
+  background: var(--panel-subtle);
+}
+.dashboard-native-title > button:hover:not(:disabled) {
   color: var(--text);
 }
 .dashboard-native-title .home {
@@ -13977,7 +13996,10 @@ body.resizing-modal {
   position: absolute;
   z-index: 25;
   display: grid;
-  min-width: 150px;
+  min-width: min(150px, 100%);
+  max-width: 100%;
+  max-height: 100%;
+  overflow: auto;
   gap: 2px;
   border: 1px solid var(--border);
   border-radius: 8px;

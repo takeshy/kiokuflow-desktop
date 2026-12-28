@@ -1,3 +1,4 @@
+import { applyFileActionAndRefresh, refreshWorkspaceTree } from "../lib/fileTreeEvents";
 import { workflowFiles, workflowSaveTargets } from "./fileOutput";
 import { decisionBranches } from "./parser";
 import { decisionConfig, requestDecisions, parseDecisionQuestions, parseDecisionDefinition } from "../llm/decision";
@@ -5,7 +6,6 @@ import { inlineMcpImages, mcpOutputFiles, mcpOutputFile, type WorkflowMcpFile } 
 import { isMcpAppResource, mcpAppResourceUri } from "../mcp/appInfo";
 import { requireMcpApproval } from "../mcp/approval";
 import {
-  applyPendingFileAction,
   chat,
   cancelChat,
   type ChatRequest,
@@ -951,6 +951,7 @@ async function executeNode(
         )
         : finalContent;
       await writeWorkspaceFile(path, storedContent);
+      if (!existingRaw) refreshWorkspaceTree([path]);
       return { output: { path, mode } };
     }
     case "note-search": {
@@ -1590,7 +1591,7 @@ async function executeNode(
               // The file already holds the proposed content, so there is
               // nothing for the reviewer to decide.
               if (!confirmation) {
-                await applyPendingFileAction(action);
+                await applyFileActionAndRefresh(action);
                 return { applied: true };
               }
               const answer = await requestWorkflowPrompt(confirmation);
@@ -1603,10 +1604,10 @@ async function executeNode(
                   feedback: review?.additionalRequest,
                 };
               }
-              await applyPendingFileAction(action);
+              await applyFileActionAndRefresh(action);
               return { applied: true };
             }
-            : applyPendingFileAction,
+            : applyFileActionAndRefresh,
         );
       } finally {
         services.signal?.removeEventListener("abort", cancelCommand);
@@ -2089,8 +2090,15 @@ async function executeNode(
         });
       }
       // Confirm all destinations before writing any of a batch.
-      for (const write of writes) await write();
-      const paths = targets.map(target => target.path);
+      const paths: string[] = [];
+      try {
+        for (const [index, write] of writes.entries()) {
+          await write();
+          paths.push(targets[index].path);
+        }
+      } finally {
+        if (paths.length) refreshWorkspaceTree(paths);
+      }
       const output = paths.length === 1 ? paths[0] : paths;
       save(variables, node.properties.savePathTo, output);
       return { output };

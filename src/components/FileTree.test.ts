@@ -6,10 +6,12 @@ import {
   canMoveWorkspacePath,
   filesystemParentPath,
   focusedExternalTree,
+  newWorkspaceFolders,
   isProtectedWorkspaceRoot,
   scopedTreeRef,
   workspaceMoveTarget,
   treeMoveIssue,
+  treeTrashTargets,
 } from "../lib/fileTreePaths.ts";
 import type { FileTreeNode } from "../lib/wailsBackend.ts";
 
@@ -138,4 +140,25 @@ test("native absolute file opens resolve their parent relative to the matching t
 
 test("an absolute file outside both writable tree roots cannot redirect creation", () => {
   assertEquals(defaultCreateDirectory(null, { scope: "absolute", path: "/workspace-other/notes.md" }, "/workspace", "/external"), { scope: "workspace", path: "" });
+});
+
+test("context Trash groups selected files in the clicked tree only", () => {
+  const first = scopedTreeRef("workspace", "a.md");
+  const second = scopedTreeRef("workspace", "b.md");
+  const other = scopedTreeRef("workspace", "other.md");
+  const external = scopedTreeRef("files", "a.md");
+  const selection = [first, second];
+  assertEquals(treeTrashTargets(second, false, selection), selection);
+  assertEquals(treeTrashTargets(other, false, selection), [other]);
+  assertEquals(treeTrashTargets(first, true, selection), [first]);
+  assertEquals(treeTrashTargets(external, false, selection), [external]);
+  assertEquals(treeTrashTargets(external, false, [external, scopedTreeRef("files", "b.md")]).length, 2);
+});
+
+test("only new chat and workflow outputs expand their Workspace ancestors", () => {
+  const existing = { ...node("existing.md", false), path: "old/existing.md" };
+  const tree = [{ ...node("old"), children: [existing] }];
+  assertEquals(newWorkspaceFolders(tree, [
+    existing.path, "root.md", "Notes/Chat/one.md", "Notes/Chat/two.md", "Notes\\Export\\image.png",
+  ]), ["workspace:Notes", "workspace:Notes/Chat", "workspace:Notes/Export"]);
 });

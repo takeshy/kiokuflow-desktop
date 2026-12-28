@@ -535,6 +535,9 @@ export interface TranslationStrings {
   "doc.convertHtml": string;
 
   // Workspace file tree / encryption
+  "dashboard.rename": string;
+  "files.trash": string;
+  "files.trashSingleConfirm": string;
   "files.trashSelection": string;
   "files.trashConfirm": string;
   "files.moveToFolder": string;
@@ -1210,6 +1213,9 @@ const en: TranslationStrings = {
     "Open in browser (you can save as PDF from the browser's print dialog)",
   "doc.convertHtml": "Convert to HTML",
 
+  "dashboard.rename": "Rename Dashboard",
+  "files.trash": "Move to Trash",
+  "files.trashSingleConfirm": "Move {path} to Trash?",
   "files.trashSelection": "Move selected files to Trash",
   "files.trashConfirm": "Move {count} selected file(s) to Trash?",
   "files.moveToFolder": "Move…",
@@ -1878,6 +1884,9 @@ const ja: TranslationStrings = {
   "doc.openHtmlBrowser": "ブラウザで開く（ブラウザの印刷からPDF保存できます）",
   "doc.convertHtml": "HTMLに変換",
 
+  "dashboard.rename": "ダッシュボード名を変更",
+  "files.trash": "ごみ箱に移動",
+  "files.trashSingleConfirm": "「{path}」をごみ箱に移動しますか？",
   "files.trashSelection": "選択したファイルをごみ箱に移動",
   "files.trashConfirm": "選択した{count}件のファイルをごみ箱に移動しますか？",
   "files.moveToFolder": "移動…",

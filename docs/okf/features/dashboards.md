@@ -12,6 +12,8 @@ Dashboardは複数のwidgetを自由に配置するワークスペースです�
 `.dashboard`
 はWorkspace内のどのfolderにあっても一覧から検出します。widgetは追加、移動、リサイズ、設定、最大化、削除ができます。
 
+ツールバーでDashboard名の左にあるアイコンをクリックすると、名前を変更できます。名前をクリックすると、別のDashboardに切り替えられます。`single` の名前は変更できません。
+
 # 標準widget
 
 - File、Base、Kanban、Timeline、Workflow

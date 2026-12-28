@@ -44,7 +44,9 @@ import {
   canMoveWorkspacePath,
   filesystemParentPath,
   findTreeNode,
+  newWorkspaceFolders,
   treeMoveIssue,
+  treeTrashTargets,
   type FileTreeScope,
   focusedExternalTree,
   isProtectedWorkspaceRoot,
@@ -551,30 +553,34 @@ export function FileTree({
     } | null
   >(null);
 
+  // A slower read started before another write must not replace the newer tree.
+  const reloadVersion = useRef(0);
   const reload = useCallback(async () => {
+    const version = ++reloadVersion.current;
     setLoading(true);
     try {
       if (directoryBase) {
         try {
           await setDirectoryBase(directoryBase);
-          setNodes(await listFileTree());
+          const files = await listFileTree();
+          if (version !== reloadVersion.current) return;
+          setNodes(files);
         } catch {
+          if (version !== reloadVersion.current) return;
           setNodes([]);
           onDirectoryBaseUnavailable();
         }
       } else setNodes([]);
-      try {
-        setWorkspaceNodes(await listWorkspaceTree());
-      } catch {
-        setWorkspaceNodes([]);
-      }
+      const workspace = await listWorkspaceTree().catch(() => []);
+      if (version === reloadVersion.current) setWorkspaceNodes(workspace);
     } finally {
-      setLoading(false);
+      if (version === reloadVersion.current) setLoading(false);
     }
   }, [directoryBase, onDirectoryBaseUnavailable, workspacePath]);
 
   useEffect(() => {
     void reload();
+    return () => { reloadVersion.current++; };
   }, [reload]);
   useEffect(() => {
     const refresh = () => setDecorationVersion((value) => value + 1);
@@ -659,7 +665,12 @@ export function FileTree({
     setMoveTarget(null);
   }, [directoryBase, workspacePath]);
   useEffect(() => {
-    const listener = () => {
+    const listener = (event: Event) => {
+      const written = (event as CustomEvent<{ writtenPaths?: string[] }>).detail?.writtenPaths;
+      if (written?.length) {
+        const folders = newWorkspaceFolders(workspaceNodes, written);
+        if (folders.length) setExpanded(current => new Set([...current, ...folders]));
+      }
       if (suppressNextRefreshRef.current) {
         suppressNextRefreshRef.current = false;
         return;
@@ -669,7 +680,7 @@ export function FileTree({
     window.addEventListener("llm-hub:file-tree-refresh", listener);
     return () =>
       window.removeEventListener("llm-hub:file-tree-refresh", listener);
-  }, [reload]);
+  }, [reload, workspaceNodes]);
 
   useEffect(() => {
     const normalized = query.trim();
@@ -710,6 +721,12 @@ export function FileTree({
     ...Array.from(workspaceSelection).filter((path) => findTreeNode(workspaceNodes, path)?.isDir === false).map((path) => fileRef("workspace", path)),
     ...Array.from(externalSelection).filter((path) => findTreeNode(nodes, path)?.isDir === false).map((path) => fileRef("files", path)),
   ];
+  const menuTrashTargets = contextMenu
+    ? treeTrashTargets(contextMenu.file, contextMenu.node.isDir, selectedFiles)
+    : [];
+  const canMoveOrTrash = contextMenu && contextMenu.file.path !== "." &&
+    !(contextMenu.file.scope === "workspace" && !contextMenu.node.path.includes("/") &&
+      isProtectedWorkspaceRoot(contextMenu.node, 0));
   const visibleContentResults = contentResults;
   const rootName = directoryBase.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ||
     directoryBase;
@@ -1189,15 +1206,6 @@ export function FileTree({
     await duplicateFileRef(selected.file);
     await reload();
   };
-  const trashFromMenu = async () => {
-    const selected = contextMenu;
-    if (!selected) return;
-    setContextMenu(null);
-    if (confirm(`Move ${selected.node.path} to Trash?`)) {
-      await trashFileRef(selected.file);
-      await reload();
-    }
-  };
   const openContainingFolderFromMenu = async () => {
     const selected = contextMenu;
     if (!selected) return;
@@ -1366,19 +1374,17 @@ export function FileTree({
     }
   };
 
-  const trashSelectedFiles = async () => {
-    if (
-      trashBusy ||
-      !selectedFiles.length ||
-      !confirm(
-        tr("files.trashConfirm").replace("{count}", String(selectedFiles.length)),
-      )
-    )
-      return;
+  const trashFiles = async (targets: FileRef[]) => {
+    if (trashBusy || !targets.length) return;
+    setContextMenu(null);
+    const message = targets.length > 1
+      ? tr("files.trashConfirm").replace("{count}", String(targets.length))
+      : tr("files.trashSingleConfirm").replace("{path}", () => targets[0].path);
+    if (!confirm(message)) return;
     setTrashBusy(true);
     const deleted = new Set<string>();
     try {
-      for (const file of selectedFiles) {
+      for (const file of targets) {
         await trashFileRef(file);
         deleted.add(fileRefBackendPath(file));
       }
@@ -1407,7 +1413,6 @@ export function FileTree({
           ? null
           : current,
       );
-      await reload();
       setTrashBusy(false);
       window.dispatchEvent(new Event("llm-hub:file-tree-refresh"));
     }
@@ -1507,7 +1512,7 @@ export function FileTree({
             </button>
             <button
               type="button"
-              onClick={() => void trashSelectedFiles()}
+              onClick={() => void trashFiles(selectedFiles)}
               title={tr("files.trashSelection")}
               aria-label={tr("files.trashSelection")}
               disabled={trashBusy || selectedFiles.length === 0}
@@ -1552,6 +1557,14 @@ export function FileTree({
           </label>
           <div
             ref={treeScrollRef}
+            onKeyDown={(event) => {
+              if (contextMenu || !selectedFiles.length || event.repeat ||
+                !(event.target as HTMLElement).closest(".file-tree-entry")) return;
+              if (event.key === "Delete" || event.key === "Backspace") {
+                event.preventDefault();
+                void trashFiles(selectedFiles);
+              }
+            }}
             className={`file-tree-scroll ${
               draggedExternal.length || draggedWorkspace
                 ? "accept-external-drop"
@@ -1809,7 +1822,7 @@ export function FileTree({
               <FolderOpen size={14} />Move into Workspace…
             </button>
           )}
-          {contextMenu.file.path !== "." && !(contextMenu.file.scope === "workspace" && !contextMenu.node.path.includes("/") && isProtectedWorkspaceRoot(contextMenu.node, 0)) && (
+          {canMoveOrTrash && (
             <button type="button" onClick={() => { setMoveTarget({ node: contextMenu.node, file: contextMenu.file }); setContextMenu(null); }}>
               <FolderInput size={14} />{tr("files.moveToFolder")}
             </button>
@@ -1858,9 +1871,12 @@ export function FileTree({
               </button>
             </>
           )}
-          <button type="button" onClick={() => void trashFromMenu()}>
-            <Trash2 size={14} />Move to Trash
-          </button>
+          {canMoveOrTrash && (
+            <button type="button" disabled={trashBusy} onClick={() => void trashFiles(menuTrashTargets)}>
+              <Trash2 size={14} />
+              {tr("files.trash")}{menuTrashTargets.length > 1 && ` (${menuTrashTargets.length})`}
+            </button>
+          )}
         </div>
       )}
       {moveTarget && (
