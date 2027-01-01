@@ -37,9 +37,25 @@ Webと同じ`WidgetDef`契約（`render(config, ctx)`、`ConfigEditor`、`filePa
 permissionを宣言したPluginは`api.network.request()`でDesktopのHTTPS
 transportを利用できます。
 
+# Decisions API
+
+manifestのpermissionsに `"decisions"` を明記すると、Web版と同じ `api.decisions` が使えます。チャット用の権限とは独立しています。
+`await api.decisions.listModels()` で利用できるモデルの `id`、`label`、`provider` を取得します。
+Gemini Decision 2、TypeSafe経由のJEV、OpenRouter経由のJEVのうち、APIキーと経路が設定されたモデルだけが候補になります。キーはホストが管理します。
+
+ユーザーが選んだモデルのIDを `modelId` に設定し、`await api.decisions.requestDecisions({ modelId, input, questions, abortSignal })` を呼び出します。
+入力テキストと質問を選択先へ送るため、送信する内容と利用料の可能性をユーザーに案内してください。`abortSignal` は任意です。
+`questions` は質問名から `{ type, instructions, criteria }` への対応表です。最大64問、各255候補までで、`{ input, questions }` のJSONはUTF-8で32 KiBまでです。
+
+- `choice` は候補名と説明の対応表を渡し、`answers[質問名].choice` で結果を取得します。モデルによっては `confidence` や `probabilities` も返ります。
+- `score` は順序付きの説明の配列を渡し、`.score` で結果を取得します。
+- `boolean` は `.value`、`noul` は `.noul` で結果を取得します。いずれも `criteria` は不要です。
+
+中断、モデルの利用不可、回答の不足や形式の不一致があれば、判定全体が失敗します。
+
 # 権限と更新
 
-Pluginはmanifestで必要なpermissionを宣言します。宣言できる種類は`files`、`storage`、`network`、`llm`、`drive`、`gemini`、`calendar`、`gmail`、`sheets`です（`drive`はfile
+Pluginはmanifestで必要なpermissionを宣言します。宣言できる種類は`files`、`storage`、`network`、`llm`、`decisions`、`drive`、`gemini`、`calendar`、`gmail`、`sheets`です（`drive`はfile
 toolへのアクセスも暗黙に含みます）。管理インストールではplugin ID、version、host
 compatibility、file
 integrity、permission変更を検証し、成功した場合だけatomicに差し替えます。uninstallも管理画面から行えます。

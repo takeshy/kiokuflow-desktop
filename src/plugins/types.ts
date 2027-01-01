@@ -1,3 +1,4 @@
+import type { DecisionQuestions, DecisionAnswer } from "../llm/decision";
 import type React from "react";
 import type ReactDOM from "react-dom";
 import type {
@@ -13,6 +14,7 @@ import type { FileTreeDecorationProvider } from "./fileTreeExtensions";
 import type { PluginFileAction } from "./fileActions";
 
 export type PluginPermission =
+  | "decisions"
   | "files"
   | "storage"
   | "network"
@@ -113,7 +115,24 @@ export interface PluginFileChange {
   kind: "created" | "updated" | "renamed" | "deleted" | "refresh";
 }
 
+export interface PluginDecisionModel {
+  id: string;
+  label: string;
+  provider: "gemini" | "jev" | "openrouter";
+}
+
+export interface PluginDecisions {
+  listModels(): Promise<PluginDecisionModel[]>;
+  requestDecisions(request: {
+    modelId: string;
+    input: string;
+    questions: DecisionQuestions;
+    abortSignal?: AbortSignal;
+  }): Promise<{ answers: Record<string, DecisionAnswer> }>;
+}
+
 export interface PluginAPI {
+  decisions?: PluginDecisions;
   language: string;
   registerView(
     view: Omit<PluginView, "id" | "pluginId"> & { id: string },

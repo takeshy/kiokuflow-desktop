@@ -34,6 +34,7 @@ const KNOWN_PERMISSIONS = new Set<PluginPermission>([
   "files",
   "storage",
   "network",
+  "decisions",
   "llm",
   "drive",
   "gemini",

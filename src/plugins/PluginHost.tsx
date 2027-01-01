@@ -27,6 +27,7 @@ import {
 import { isFileRef } from "../lib/fileRef";
 import { chat, listPluginIDs } from "../lib/wailsBackend";
 import type { FileRef } from "../lib/fileRef";
+import { createPluginDecisions } from "./decisions";
 import { ChatPanel } from "../llm/ChatPanel";
 import type { ChatDraftRequest } from "../llm/chatHistory";
 import { RAGSearchPanel } from "../llm/RAGSearchPanel";
@@ -497,6 +498,7 @@ export function PluginHost({
         registeredCommands.push(command);
         if (!cancelled) setSlashCommands([...registeredCommands]);
       },
+      decisions: createPluginDecisions(chatSettings),
       onLLMListModels: async () =>
         configuredModelOptions(chatSettings).map((option) => ({
           id: option.key,

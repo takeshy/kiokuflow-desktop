@@ -70,6 +70,7 @@ export interface PluginRegistrationCallbacks {
     messages: Array<{ role: string; content: string }>,
     options?: PluginLLMChatOptions,
   ) => Promise<string>;
+  decisions?: PluginAPI["decisions"];
   onLLMListModels?: () => Promise<PluginLLMModel[]>;
 }
 
@@ -358,6 +359,10 @@ export function createPluginAPI(
     };
   }
   if (has("network")) api.network = { request: externalHTTPRequest };
+  if (permissions?.includes("decisions") && callbacks.decisions) {
+    api.decisions = { ...callbacks.decisions };
+  }
+
   if (has("llm") && callbacks.onLLMChat) {
     api.llm = {
       chat: callbacks.onLLMChat,
